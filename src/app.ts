@@ -16,11 +16,13 @@ import { PublicErrorFilter } from "./http/error.js";
 import { SystemController } from "./http/system-controller.js";
 import { PetsController } from "./pets/controller.js";
 import { PetsService } from "./pets/pets.js";
+import { BASYA_PUSH_PUBLIC_KEY, PushController } from "./push/controller.js";
 
 export interface AppOptions extends AuthOptions {
   databaseUrl: string;
   proxy?: string;
   careClock?: CareClock;
+  pushPublicKey?: string | null;
 }
 
 export async function createApp(options: AppOptions) {
@@ -29,6 +31,7 @@ export async function createApp(options: AppOptions) {
     await database.pool.query("SELECT id FROM accounts LIMIT 0");
     await database.pool.query("SELECT id FROM care_schedules LIMIT 0");
     await database.pool.query("SELECT id FROM care_occurrences LIMIT 0");
+    await database.pool.query("SELECT id FROM care_push_subscriptions LIMIT 0");
     const auth = new AuthService(database, options);
     @Module({
       controllers: [
@@ -36,10 +39,15 @@ export async function createApp(options: AppOptions) {
         AccountController,
         PetsController,
         CareController,
+        PushController,
       ],
       providers: [
         { provide: Database, useValue: database },
         { provide: AuthService, useValue: auth },
+        {
+          provide: BASYA_PUSH_PUBLIC_KEY,
+          useValue: options.pushPublicKey ?? null,
+        },
         {
           provide: CareService,
           useFactory: () =>

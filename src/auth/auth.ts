@@ -204,7 +204,8 @@ export class AuthService {
       const tokenHash = digestToken(token);
       const found = await tx.query<SessionRow>(
         "SELECT delete_nonce_hash, coalesce(delete_nonce_expires_at>clock_timestamp(),false) AS nonce_live " +
-          "FROM auth_sessions WHERE token_hash=$1 AND account_id=$2 AND expires_at>clock_timestamp()",
+          "FROM auth_sessions WHERE token_hash=$1 AND account_id=$2 AND expires_at>clock_timestamp()" +
+          (exclusive ? " FOR SHARE" : ""),
         [tokenHash, account.id],
       );
       const session = found.rows[0];
@@ -223,22 +224,31 @@ export class AuthService {
     );
   }
 
-  async account(token: string) {
-    return this.asOwner(token, async (_tx, account) => account);
-  }
-
-  async logout(token: string) {
+  async asOwnerExclusive<T>(
+    token: string,
+    work: (tx: PoolClient, account: Account, sessionHash: Buffer) => Promise<T>,
+  ) {
     const hint = await this.sessionHint(token);
     return this.withSession(
       token,
       hint,
       true,
-      async (tx, _account, _session, tokenHash) => {
-        await tx.query("DELETE FROM auth_sessions WHERE token_hash=$1", [
-          tokenHash,
-        ]);
-      },
+      (tx, account, _session, tokenHash) =>
+        work(tx, accountDto(account), tokenHash),
     );
+  }
+
+  async account(token: string) {
+    return this.asOwner(token, async (_tx, account) => account);
+  }
+
+  async logout(token: string) {
+    return this.asOwnerExclusive(token, async (tx, _owner, tokenHash) => {
+      // The session deletion trigger revokes only the device bound to this token.
+      await tx.query("DELETE FROM auth_sessions WHERE token_hash=$1", [
+        tokenHash,
+      ]);
+    });
   }
 
   async deleteChallenge(token: string, ip: string) {

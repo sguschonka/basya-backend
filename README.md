@@ -160,11 +160,34 @@ The database materializes the next 60 days at create/edit. A bounded
 `npm run care:extend` extends standing schedules; run it periodically when
 setting up a beta. It uses only the runtime database connection and does not
 send or retroactively create overdue events beyond the materialized window.
-No timer, push credentials, or production sender is installed here. The
-one-channel reminder runner is inert without an explicitly injected sender
-and is verified with a local fake. Up to three attempts are allowed only for
-confirmed retryable rejection, never after uncertain delivery; it stops at
-course end or its short delivery window. A send already started cannot be
-retracted. Notification payloads contain only the care kind and opaque
-references, not user-entered notes, names, or medical details. FE/OPS still
-need to select, connect and verify the actual mobile push channel.
+The runner remains inert without an explicitly enabled transport. It allows up to
+three attempts after confirmed retryable rejection, never after uncertain
+delivery or expiry. Opting in cannot replay an already-due reminder, and a
+retry uses only the exact device version already recorded. A send that has
+already started cannot be recalled. Push does not change the care outcome.
+
+## Optional Web Push (OPS-02)
+
+The API exposes one enabled browser per account. It is off by default
+(`GET /api/v1/account/push/config` returns `enabled: false`). Enabling a
+different browser requires explicit confirmation of the current subscription
+ID and version; a stale confirmation fails without changing the device.
+Explicit device removal is owner-scoped. Signing out revokes only the
+browser bound to that exact session. A revoked/expired session stops
+notifications from that binding, and deleting the account removes its
+subscriptions. The previous endpoint cannot be transferred to another account.
+
+A future deployment can set `BASYA_PUSH_ENABLED=true` with
+`BASYA_PUSH_PUBLIC_KEY`. Only the one-shot worker also needs the matching
+`BASYA_PUSH_PRIVATE_KEY` and `BASYA_PUSH_SUBJECT` (operator contact as
+`mailto:`). Keep private values outside the repo and logs; the API does not
+receive the private key. `npm run care:send-push` is inert unless explicitly
+enabled and is not run by the API or any timer in this repository. It uses
+the existing short due window and the exact scheduled local time selected by the
+owner; there is no compensating dose or backlog fan-out.
+
+The only browser payload is a generic care marker, without name, pet,
+medication, date, or account information. A provider acknowledgment is not
+proof a notification reached a device. Local tests use a fake transport.
+Actual iPhone Home Screen/Android delivery and closed-beta infrastructure
+are separate release checks and are not enabled here.

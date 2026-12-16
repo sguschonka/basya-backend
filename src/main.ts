@@ -1,6 +1,7 @@
 import { createApp } from "./app.js";
 import { googleVerifier } from "./auth/providers.js";
 import { loadConfig } from "./config.js";
+import { readPushPublicKey } from "./push/transport.js";
 
 async function main() {
   let config: ReturnType<typeof loadConfig>;
@@ -17,6 +18,7 @@ async function main() {
     secret: config.secret,
     proxy: config.proxy,
     google: googleVerifier(config.clientIds),
+    pushPublicKey: readPushPublicKey(process.env),
   });
   app.enableShutdownHooks();
   try {

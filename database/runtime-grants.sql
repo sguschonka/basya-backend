@@ -10,3 +10,7 @@ GRANT SELECT, INSERT, DELETE ON auth_sessions TO :"runtime_role";
 GRANT UPDATE (delete_nonce_hash, delete_nonce_expires_at) ON auth_sessions TO :"runtime_role";
 
 GRANT SELECT, INSERT, UPDATE ON care_schedules, care_occurrences TO :"runtime_role";
+
+GRANT SELECT, INSERT ON care_push_subscriptions TO :"runtime_role";
+GRANT UPDATE (version,endpoint,p256dh,auth_secret,session_hash,enabled_at,
+  endpoint_expires_at,revoked_at) ON care_push_subscriptions TO :"runtime_role";

@@ -7,6 +7,8 @@ import {
   careResponses,
 } from "../care/contracts.js";
 
+import { pushReference, pushRequests } from "../push/contracts.js";
+
 const errorResponse = z.strictObject({ code: z.string() });
 const healthResponse = z.strictObject({ status: z.literal("ok") });
 
@@ -21,6 +23,7 @@ interface Operation {
   output?: z.ZodType;
   status?: number;
   body?: z.ZodType;
+  bodyOptional?: boolean;
   protected?: boolean;
   id?: boolean;
   pathIds?: string[];
@@ -69,7 +72,12 @@ function operation(spec: Operation) {
     responses: result,
     ...(spec.protected ? { security: [{ session: [] }] } : {}),
     ...(spec.body
-      ? { requestBody: { required: true, content: json(spec.body) } }
+      ? {
+          requestBody: {
+            required: spec.bodyOptional !== true,
+            content: json(spec.body),
+          },
+        }
       : {}),
     ...(spec.id || spec.pathIds || spec.query
       ? {
@@ -141,7 +149,9 @@ export const openapi = {
     },
     "/auth/logout": {
       post: operation({
-        summary: "Revoke the current session",
+        summary: "Revoke the current session and its bound browser, if any",
+        body: pushRequests.logout,
+        bodyOptional: true,
         protected: true,
         status: 204,
         errors: [401],
@@ -169,6 +179,47 @@ export const openapi = {
         body: authRequests.deleteAccount,
         status: 204,
         errors: publicAuth,
+      }),
+    },
+    "/account/push/config": {
+      get: operation({
+        summary: "Check if optional Web Push is available",
+        protected: true,
+        output: z.strictObject({
+          enabled: z.boolean(),
+          publicKey: z.string().nullable(),
+        }),
+        errors: [401],
+      }),
+    },
+    "/account/push/status": {
+      post: operation({
+        summary:
+          "Read whether this browser or another installation owns your enabled slot",
+        protected: true,
+        body: pushRequests.status,
+        output: z.strictObject({
+          state: z.enum(["inactive", "active", "other-device"]),
+          subscription: pushReference.nullable(),
+        }),
+        errors: [401],
+      }),
+    },
+    "/account/push/subscription": {
+      put: operation({
+        summary:
+          "Enable this browser, replacing another only with the exact confirmed version",
+        protected: true,
+        body: pushRequests.subscribe,
+        output: pushReference,
+        errors: [401, 409, 503],
+      }),
+      delete: operation({
+        summary: "Revoke only the specified current version of your own device",
+        protected: true,
+        body: pushRequests.remove,
+        status: 204,
+        errors: [401],
       }),
     },
     "/pets": {

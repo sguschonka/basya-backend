@@ -13,6 +13,7 @@ import { parse } from "../http/error.js";
 import { requireSessionToken } from "../http/session-token.js";
 import { AuthService } from "./auth.js";
 import { authRequests } from "./contracts.js";
+import { pushRequests } from "../push/contracts.js";
 
 const ip = (req: Request) =>
   (req.ip ?? req.socket.remoteAddress ?? "unknown").replace(/^::ffff:/u, "");
@@ -45,8 +46,11 @@ export class AccountController {
 
   @Post("auth/logout")
   @HttpCode(204)
-  logout(@Req() request: Request) {
-    return this.auth.logout(requireSessionToken(request));
+  logout(@Req() request: Request, @Body() body: unknown) {
+    const token = requireSessionToken(request);
+    // The optional client hint does not authorize revocation of another session.
+    parse(pushRequests.logout, body ?? {});
+    return this.auth.logout(token);
   }
 
   @Get("account")

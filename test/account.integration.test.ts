@@ -51,7 +51,7 @@ before(async () => {
 
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE care_occurrences, care_schedules, pets, auth_sessions, auth_rate_limits, accounts",
+    "TRUNCATE care_occurrences, care_schedules, care_push_subscriptions, pets, auth_sessions, auth_rate_limits, accounts",
   );
   proofs.clear();
 });
