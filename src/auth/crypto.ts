@@ -5,7 +5,7 @@ import {
   scrypt,
   timingSafeEqual,
 } from "node:crypto";
-import { temporaryAuthFailure } from "../http/error.js";
+import { temporaryAuthFailure } from "./errors.js";
 
 // OWASP's 64 MiB scrypt profile, work=2 passes. Bound concurrent work per process.
 const cost = { N: 65536, r: 8, p: 2, maxmem: 96 * 1024 * 1024 };

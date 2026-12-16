@@ -10,12 +10,13 @@ import { z } from "zod";
 import { ApiError } from "../application/api-error.js";
 
 export { ApiError };
+export {
+  authFailed,
+  unauthenticated,
+  temporaryAuthFailure,
+} from "../auth/errors.js";
 
 export const invalidInput = () => new ApiError(400, "INVALID_INPUT");
-export const authFailed = () => new ApiError(401, "AUTH_FAILED");
-export const unauthenticated = () => new ApiError(401, "AUTH_REQUIRED");
-export const temporaryAuthFailure = () =>
-  new ApiError(503, "AUTH_TEMPORARILY_UNAVAILABLE", 2);
 
 export function parse<T extends z.ZodType>(
   schema: T,

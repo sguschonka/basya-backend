@@ -1,5 +1,5 @@
-import { Database } from "../database/database.js";
-import { ApiError } from "../http/error.js";
+import { ApiError } from "../application/api-error.js";
+import type { Database } from "../database/database.js";
 import { scopedHash } from "./crypto.js";
 
 const policies = {
