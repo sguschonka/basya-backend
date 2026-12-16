@@ -1,23 +1,55 @@
+import { createHash } from "node:crypto";
 import { z } from "zod";
 import { petId as uuid } from "../pets/contracts.js";
-import type { CareOccurrence, CareSchedule } from "./contracts.js";
+import type {
+  CareCalendar,
+  CareOccurrence,
+  CareSchedule,
+} from "./contracts.js";
 import type {
   OccurrenceRow,
   ScheduleRow,
 } from "./infrastructure/care-repository.js";
 
 export const pageSize = 200;
-const cursorSchema = z.tuple([z.iso.datetime(), uuid]);
-export const encodeCursor = (row: OccurrenceRow) =>
+const timestamp = z.iso.datetime();
+const cursorSchema = z.union([
+  z.tuple([timestamp, uuid]),
+  z.tuple([timestamp, uuid, z.string().regex(/^[A-Za-z0-9_-]{16}$/u)]),
+]);
+export function calendarScope(petId: string, query: CareCalendar) {
+  if (query.kind === undefined && query.status === undefined) return undefined;
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        petId,
+        query.from,
+        query.to,
+        query.timeZone,
+        query.kind,
+        query.status,
+      ]),
+    )
+    .digest()
+    .subarray(0, 12)
+    .toString("base64url");
+}
+export const encodeCursor = (row: OccurrenceRow, scope?: string) =>
   Buffer.from(
-    JSON.stringify([row.scheduled_at.toISOString(), row.id]),
+    JSON.stringify(
+      scope === undefined
+        ? [row.scheduled_at.toISOString(), row.id]
+        : [row.scheduled_at.toISOString(), row.id, scope],
+    ),
   ).toString("base64url");
-export function decodeCursor(value: string | undefined) {
+export function decodeCursor(value: string | undefined, scope?: string) {
   if (!value) return null;
   try {
-    return cursorSchema.parse(
+    const [date, id, cursorScope] = cursorSchema.parse(
       JSON.parse(Buffer.from(value, "base64url").toString("utf8")),
     );
+    if (cursorScope !== scope) return undefined;
+    return [date, id] as const;
   } catch {
     return undefined;
   }

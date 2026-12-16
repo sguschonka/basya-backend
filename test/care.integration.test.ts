@@ -665,11 +665,15 @@ void test("calendar cursor is bounded, deterministic and never crosses a pet's s
     400,
   );
   const open = await call("GET", "/openapi.json");
+  const parameters = open.body.paths["/pets/{petId}/care/occurrences"].get
+    .parameters as Array<{ name: string; required: boolean }>;
   assert.deepEqual(
-    open.body.paths["/pets/{petId}/care/occurrences"].get.parameters.map(
-      (param: { name: string }) => param.name,
-    ),
-    ["petId", "from", "to", "timeZone", "after"],
+    parameters.map((param) => param.name),
+    ["petId", "from", "to", "timeZone", "after", "details", "kind", "status"],
+  );
+  assert.deepEqual(
+    parameters.slice(5).map((param) => param.required),
+    [false, false, false],
   );
 });
 

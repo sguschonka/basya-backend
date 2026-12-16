@@ -2,7 +2,6 @@ import type { PoolClient } from "pg";
 import type {
   CareCalendar,
   CareOccurrence,
-  CareOutcome,
   CareSchedule,
   CareScheduleBody,
 } from "../contracts.js";
@@ -33,20 +32,34 @@ export interface OccurrenceRow {
   scheduled_at: Date;
   status: CareOccurrence["status"] | "cancelled";
   marked_at: Date | null;
+  reminder_state: "pending" | "sending" | "sent" | "stopped" | null;
+  reminder_at: Date | null;
+  reminder_until: Date | null;
+  reminder_attempt: number;
+  action_revision: number;
+  manually_rescheduled: boolean;
 }
 const scheduleFields = `owner_id,pet_id,id,version,title,kind,time_zone,
   to_char(starts_on,'YYYY-MM-DD') AS starts_on,to_char(ends_on,'YYYY-MM-DD') AS ends_on,
   frequency,ARRAY(SELECT left(t::text,5) FROM unnest(local_times) AS t) AS times,
   weekdays,remind,cancelled_at`;
 const occurrenceFields = `id,schedule_id,schedule_version,title,kind,time_zone,
-  to_char(local_on,'YYYY-MM-DD') AS local_on,left(local_time::text,5) AS local_time,
-  scheduled_at,status,marked_at`;
+  to_char(CASE WHEN manually_rescheduled THEN (scheduled_at AT TIME ZONE time_zone)::date ELSE local_on END,'YYYY-MM-DD') AS local_on,
+  CASE WHEN manually_rescheduled THEN to_char(scheduled_at AT TIME ZONE time_zone,'HH24:MI') ELSE left(local_time::text,5) END AS local_time,
+  scheduled_at,status,marked_at,reminder_state,reminder_at,reminder_until,reminder_attempt,action_revision,manually_rescheduled`;
 
 const stopPendingReminder = `reminder_at=CASE WHEN reminder_state='pending' THEN NULL ELSE reminder_at END,
                    reminder_state=CASE WHEN reminder_state='pending' THEN 'stopped' ELSE reminder_state END`;
 const activeCondition = `cancelled_at IS NULL AND (
   CASE WHEN frequency='once' THEN starts_on ELSE coalesce(ends_on,'infinity'::date) END
   >= ($3::timestamptz AT TIME ZONE time_zone)::date
+  OR EXISTS (
+    SELECT 1 FROM care_occurrences moved
+    WHERE moved.owner_id=care_schedules.owner_id AND moved.pet_id=care_schedules.pet_id
+      AND moved.schedule_id=care_schedules.id AND moved.manually_rescheduled AND moved.status='pending'
+      AND (moved.scheduled_at AT TIME ZONE care_schedules.time_zone)::date
+        >= ($3::timestamptz AT TIME ZONE care_schedules.time_zone)::date
+  )
 )`;
 
 export async function lockPet(
@@ -190,11 +203,37 @@ export async function cancelFutureOccurrences(
   tx: PoolClient,
   key: ScheduleKey,
   now: Date,
+  preserveManualMoves = false,
 ) {
   await tx.query(
     `UPDATE care_occurrences SET status=CASE WHEN scheduled_at>$4 THEN 'cancelled' ELSE status END,${stopPendingReminder}
-       WHERE owner_id=$1 AND pet_id=$2 AND schedule_id=$3 AND status='pending' AND (scheduled_at>$4 OR reminder_state='pending')`,
-    [key.owner_id, key.pet_id, key.id, now],
+       WHERE owner_id=$1 AND pet_id=$2 AND schedule_id=$3 AND status='pending' AND (scheduled_at>$4 OR reminder_state='pending')
+         AND (NOT $5::boolean OR NOT manually_rescheduled)`,
+    [key.owner_id, key.pet_id, key.id, now, preserveManualMoves],
+  );
+}
+
+export async function hasPendingManualMove(tx: PoolClient, key: ScheduleKey) {
+  const result = await tx.query(
+    "SELECT id FROM care_occurrences WHERE owner_id=$1 AND pet_id=$2 AND schedule_id=$3 " +
+      "AND manually_rescheduled AND status='pending' LIMIT 1",
+    [key.owner_id, key.pet_id, key.id],
+  );
+  return Boolean(result.rowCount);
+}
+
+export async function suppressScheduleReminders(
+  tx: PoolClient,
+  key: ScheduleKey,
+) {
+  // Mark an in-flight row without changing its evidence. Its eventual known
+  // rejection must not start another delivery after reminders were turned off.
+  await tx.query(
+    "UPDATE care_occurrences SET reminder_retry_blocked=true," +
+      `${stopPendingReminder}` +
+      " WHERE owner_id=$1 AND pet_id=$2 AND schedule_id=$3 " +
+      "AND reminder_state IN ('pending','sending')",
+    [key.owner_id, key.pet_id, key.id],
   );
 }
 
@@ -216,7 +255,7 @@ export async function listCalendarRows(
   tx: PoolClient,
   ownerId: string,
   petId: string,
-  query: Pick<CareCalendar, "from" | "to" | "timeZone">,
+  query: Pick<CareCalendar, "from" | "to" | "timeZone" | "kind" | "status">,
   cursor: readonly [string, string] | null,
   limit: number,
 ) {
@@ -226,7 +265,9 @@ export async function listCalendarRows(
             AND scheduled_at >= ($3::date::timestamp AT TIME ZONE $5)
             AND scheduled_at < (($4::date+1)::timestamp AT TIME ZONE $5)
             AND ($6::timestamptz IS NULL OR (scheduled_at,id)>($6::timestamptz,$7::uuid))
-          ORDER BY scheduled_at,id LIMIT ${limit}`,
+            AND ($8::text IS NULL OR kind=$8)
+            AND ($9::text IS NULL OR status=$9)
+          ORDER BY scheduled_at,id LIMIT $10`,
     [
       ownerId,
       petId,
@@ -235,9 +276,30 @@ export async function listCalendarRows(
       query.timeZone,
       cursor?.[0] ?? null,
       cursor?.[1] ?? null,
+      query.kind ?? null,
+      query.status ?? null,
+      limit,
     ],
   );
   return result.rows;
+}
+
+export async function lockOccurrenceSchedule(
+  tx: PoolClient,
+  ownerId: string,
+  petId: string,
+  id: string,
+) {
+  return Boolean(
+    (
+      await tx.query(
+        "SELECT s.id FROM care_occurrences o JOIN care_schedules s " +
+          "ON (s.owner_id,s.pet_id,s.id)=(o.owner_id,o.pet_id,o.schedule_id) " +
+          "WHERE o.owner_id=$1 AND o.pet_id=$2 AND o.id=$3 FOR UPDATE OF s",
+        [ownerId, petId, id],
+      )
+    ).rowCount,
+  );
 }
 
 export async function lockOccurrence(
@@ -255,19 +317,65 @@ export async function lockOccurrence(
   return found.rows[0];
 }
 
-export async function writeOutcome(
+interface TodayStats {
+  local_date: string;
+  from_date: string;
+  to_date: string;
+  total: number;
+  done: number;
+  skipped: number;
+  pending: number;
+}
+type TodayBucket = "overdue" | "today" | "upcoming";
+export type TodayRow = TodayStats &
+  ({ bucket: null } | ({ bucket: TodayBucket } & OccurrenceRow));
+export async function readTodayRows(
   tx: PoolClient,
   ownerId: string,
   petId: string,
-  id: string,
-  status: CareOutcome,
   now: Date,
+  timeZone: string,
+  horizon: number,
+  previewLimit: number,
 ) {
-  const changed = await tx.query<OccurrenceRow>(
-    `UPDATE care_occurrences SET status=$4,marked_at=$5,${stopPendingReminder}
-         WHERE owner_id=$1 AND pet_id=$2 AND id=$3 RETURNING ` +
-      occurrenceFields,
-    [ownerId, petId, id, status, now],
+  const result = await tx.query<TodayRow>(
+    `WITH day AS (
+       SELECT ($3::timestamptz AT TIME ZONE $4)::date AS local_day
+     ), bounds AS (
+       SELECT local_day,local_day-$5::integer AS first_day,local_day+$5::integer AS last_day,
+         ((local_day-$5::integer)::timestamp AT TIME ZONE $4) AS first_utc,
+         (local_day::timestamp AT TIME ZONE $4) AS today_utc,
+         ((local_day+1)::timestamp AT TIME ZONE $4) AS tomorrow_utc,
+         ((local_day+$5::integer+1)::timestamp AT TIME ZONE $4) AS end_utc
+       FROM day
+     ), scoped AS (
+       SELECT ${occurrenceFields},
+         scheduled_at>=b.today_utc AND scheduled_at<b.tomorrow_utc AS is_today,
+         CASE
+           WHEN status='pending' AND scheduled_at<$3 THEN 'overdue'
+           WHEN scheduled_at<b.tomorrow_utc THEN 'today'
+           ELSE 'upcoming'
+         END AS bucket
+       FROM care_occurrences CROSS JOIN bounds b
+       WHERE owner_id=$1 AND pet_id=$2 AND status<>'cancelled'
+         AND scheduled_at>=b.first_utc AND scheduled_at<b.end_utc
+         AND ((scheduled_at>=b.today_utc AND scheduled_at<b.tomorrow_utc) OR status='pending')
+     ), stats AS (
+       SELECT count(*) FILTER(WHERE is_today)::integer AS total,
+         count(*) FILTER(WHERE is_today AND status='done')::integer AS done,
+         count(*) FILTER(WHERE is_today AND status='skipped')::integer AS skipped,
+         count(*) FILTER(WHERE is_today AND status='pending')::integer AS pending
+       FROM scoped
+     ), ranked AS (
+       SELECT *,row_number() OVER (PARTITION BY bucket ORDER BY scheduled_at,id) AS rank
+       FROM scoped
+     )
+     SELECT to_char(b.local_day,'YYYY-MM-DD') AS local_date,
+       to_char(b.first_day,'YYYY-MM-DD') AS from_date,to_char(b.last_day,'YYYY-MM-DD') AS to_date,
+       stats.*,ranked.*
+     FROM bounds b CROSS JOIN stats LEFT JOIN ranked ON ranked.rank<=$6
+     ORDER BY ranked.bucket,ranked.scheduled_at,ranked.id`,
+    [ownerId, petId, now, timeZone, horizon, previewLimit + 1],
   );
-  return changed.rows[0]!;
+  return result.rows;
 }

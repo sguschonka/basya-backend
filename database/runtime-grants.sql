@@ -14,3 +14,5 @@ GRANT SELECT, INSERT, UPDATE ON care_schedules, care_occurrences TO :"runtime_ro
 GRANT SELECT, INSERT ON care_push_subscriptions TO :"runtime_role";
 GRANT UPDATE (version,endpoint,p256dh,auth_secret,session_hash,enabled_at,
   endpoint_expires_at,revoked_at) ON care_push_subscriptions TO :"runtime_role";
+
+GRANT SELECT, INSERT ON care_occurrence_actions TO :"runtime_role";

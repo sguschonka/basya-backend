@@ -191,3 +191,39 @@ medication, date, or account information. A provider acknowledgment is not
 proof a notification reached a device. Local tests use a fake transport.
 Actual iPhone Home Screen/Android delivery and closed-beta infrastructure
 are separate release checks and are not enabled here.
+
+## One-occurrence actions and Today (BE-07/08)
+
+Calendar requests can opt in to action metadata with `details=actions`.
+Optional `kind` and `status` filters apply before the normal 200-row page;
+start without a cursor after changing a filter. Per-occurrence actions use
+a client command UUID and an exact current revision. Retrying an acknowledged
+command returns its original revision without changing later state or history.
+The latest twenty action entries are available with an exclusive revision cursor.
+
+Only ordinary feeding, care and appointment events may move, snooze or have a
+mistaken mark undone. Medication and vaccination still use their original
+explicit outcome controls; this feature never prescribes or repeats a dose.
+Moving affects one future occurrence in its recorded time zone, not the rule.
+A moved one-time occurrence stays active through its effective day. To change
+its time again, move that occurrence instead of changing the one-time rule.
+A recurring schedule with an unresolved moved event cannot become one-time.
+Switching reminders off or cancelling a schedule suppresses its unsent
+reminders. A send already started keeps its actual result, with no further retry.
+A skipped DST time is rejected; a repeated local time follows the same later
+instant as schedule generation. Only a completely unattempted reminder can
+follow a move or be snoozed within its existing reminder window. Correcting a
+mark does not re-enable its reminder.
+
+Today shows the selected pet's exact progress for the current date in the
+requested zone. It counts all today's outcomes (including skipped separately
+from done and today’s overdue in pending). The three disjoint preview groups
+cover seven prior local dates, today, and seven future dates; each shows at
+most eight entries and reports whether it has more. Use Calendar to see beyond
+the preview and find earlier pending items.
+
+Migration 004 is additive with no history backfill. Before a future rollout
+snapshot the database and stop earlier API/worker versions rather than running
+mixed binaries for enabled actions. There is no supported destructive down once
+the action journal contains history. This task does not migrate live data or
+enable any external notifications.

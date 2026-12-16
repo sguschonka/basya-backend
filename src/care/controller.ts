@@ -98,4 +98,48 @@ export class CareController {
       parse(careRequests.outcome, body).status,
     );
   }
+
+  @Get("today")
+  today(
+    @Req() request: Request,
+    @Param("petId") id: unknown,
+    @Query() query: unknown,
+  ) {
+    return this.care.today(
+      requireSessionToken(request),
+      parse(petId, id),
+      parse(careRequests.today, query).timeZone,
+    );
+  }
+
+  @Post("occurrences/:occurrenceId/actions")
+  @HttpCode(200)
+  action(
+    @Req() request: Request,
+    @Param("petId") id: unknown,
+    @Param("occurrenceId") occurrenceId: unknown,
+    @Body() body: unknown,
+  ) {
+    return this.care.action(
+      requireSessionToken(request),
+      parse(petId, id),
+      parse(petId, occurrenceId),
+      parse(careRequests.action, body),
+    );
+  }
+
+  @Get("occurrences/:occurrenceId/actions")
+  actionHistory(
+    @Req() request: Request,
+    @Param("petId") id: unknown,
+    @Param("occurrenceId") occurrenceId: unknown,
+    @Query() query: unknown,
+  ) {
+    return this.care.actionHistory(
+      requireSessionToken(request),
+      parse(petId, id),
+      parse(petId, occurrenceId),
+      parse(careRequests.actionHistory, query).beforeRevision ?? null,
+    );
+  }
 }

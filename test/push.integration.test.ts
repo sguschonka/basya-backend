@@ -54,7 +54,7 @@ before(async () => {
 });
 beforeEach(async () => {
   await pool.query(
-    "TRUNCATE accounts,pets,care_schedules,care_occurrences,care_push_subscriptions,auth_rate_limits,auth_sessions",
+    "TRUNCATE care_occurrence_actions, accounts,pets,care_schedules,care_occurrences,care_push_subscriptions,auth_rate_limits,auth_sessions",
   );
   now = new Date(day + "T06:00:00Z");
 });

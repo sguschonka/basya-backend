@@ -2,7 +2,9 @@ import { z } from "zod";
 import { authRequests, authResponses } from "../auth/contracts.js";
 import { petId, petRequests, petResponses } from "../pets/contracts.js";
 import {
+  careActionHistoryQueryFields,
   careQueryFields,
+  careTodayQueryFields,
   careRequests,
   careResponses,
 } from "../care/contracts.js";
@@ -293,8 +295,41 @@ export const openapi = {
         protected: true,
         pathIds: ["petId"],
         query: careQueryFields,
-        output: careResponses.calendar,
+        output: z.union([
+          careResponses.calendar,
+          careResponses.calendarWithActions,
+        ]),
         errors: [400, 401, 404],
+      }),
+    },
+    "/pets/{petId}/care/today": {
+      get: operation({
+        summary:
+          "Selected pet: exact local-day progress and at most eight previews per group within seven days either side",
+        protected: true,
+        pathIds: ["petId"],
+        query: careTodayQueryFields,
+        output: careResponses.today,
+        errors: [400, 401, 404],
+      }),
+    },
+    "/pets/{petId}/care/occurrences/{occurrenceId}/actions": {
+      get: operation({
+        summary: "Most recent twenty recorded occurrence actions, newest first",
+        protected: true,
+        pathIds: ["petId", "occurrenceId"],
+        query: careActionHistoryQueryFields,
+        output: careResponses.actionHistory,
+        errors: [400, 401, 404],
+      }),
+      post: operation({
+        summary:
+          "Apply one versioned occurrence action with replay-safe command ID",
+        protected: true,
+        pathIds: ["petId", "occurrenceId"],
+        body: careRequests.action,
+        output: careResponses.actionAck,
+        errors: [400, 401, 404, 409],
       }),
     },
     "/pets/{petId}/care/occurrences/{occurrenceId}/outcome": {

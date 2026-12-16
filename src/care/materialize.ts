@@ -49,8 +49,9 @@ export async function extendSchedule(
         AND NOT EXISTS (
           SELECT 1 FROM care_occurrences earlier
           WHERE earlier.owner_id=c.owner_id AND earlier.pet_id=c.pet_id
-            AND earlier.schedule_id=c.id AND earlier.schedule_version<c.version
-            AND earlier.local_on=c.local_on AND earlier.local_time=c.clock_time
+            AND earlier.schedule_id=c.id
+            AND ((earlier.schedule_version<c.version AND earlier.local_on=c.local_on AND earlier.local_time=c.clock_time)
+              OR (earlier.manually_rescheduled AND earlier.scheduled_at=c.instant))
             AND earlier.status<>'cancelled'
         )
       ON CONFLICT (owner_id,pet_id,schedule_id,schedule_version,local_on,local_time) DO NOTHING

@@ -121,9 +121,9 @@ export async function finishReminder(
   await tx.query(
     "UPDATE care_occurrences SET " +
       " reminder_state=CASE WHEN $5='accepted' THEN 'sent'" +
-      " WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending'" +
+      " WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending' AND NOT reminder_retry_blocked" +
       " AND $7<reminder_until THEN 'pending' ELSE 'stopped' END," +
-      " reminder_at=CASE WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending'" +
+      " reminder_at=CASE WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending' AND NOT reminder_retry_blocked" +
       " AND $7<reminder_until THEN $7 ELSE NULL END" +
       " WHERE owner_id=$1 AND pet_id=$2 AND id=$3 AND reminder_attempt=$4 AND reminder_state='sending'",
     [

@@ -3,12 +3,14 @@ import type { AuthService } from "../auth/auth.js";
 import { ApiError, invalidInput } from "../http/error.js";
 import type { CareClock } from "./clock.js";
 import type {
+  CareAction,
   CareCalendar,
   CareOutcome,
   CareScheduleBody,
   CareScheduleInput,
 } from "./contracts.js";
 import {
+  calendarScope,
   decodeCursor,
   encodeCursor,
   occurrenceDto,
@@ -17,6 +19,17 @@ import {
 } from "./care-view.js";
 import * as repository from "./infrastructure/care-repository.js";
 import { daysVisibleAhead, extendSchedule } from "./materialize.js";
+import {
+  actionView,
+  changeOccurrence,
+  recordLegacyOutcome,
+} from "./occurrence-actions.js";
+import {
+  listHistory,
+  occurrenceExists,
+} from "./infrastructure/occurrence-action-repository.js";
+
+import { previewLimit, todayDto, todayHorizon } from "./today.js";
 
 const activeLimit = 32;
 const notFound = () => new ApiError(404, "CARE_NOT_FOUND");
@@ -128,6 +141,18 @@ export class CareService {
       if (!prior) throw notFound();
       if (prior.version !== input.expectedVersion || prior.cancelled_at)
         throw conflict();
+      const sameOnceTiming =
+        input.recurrence.kind === "once" &&
+        input.recurrence.times[0] === prior.times[0] &&
+        input.timeZone === prior.time_zone &&
+        input.startsOn === prior.starts_on &&
+        input.kind === prior.kind;
+      const changesOnceRule =
+        prior.frequency === "once"
+          ? !sameOnceTiming
+          : input.recurrence.kind === "once";
+      if (changesOnceRule && (await repository.hasPendingManualMove(tx, prior)))
+        throw new ApiError(409, "CARE_ACTION_UNAVAILABLE");
       await checkZone(tx, input.timeZone);
       const now = await this.clock(tx);
       // Check the same live quota when bringing a finished schedule back into use.
@@ -140,7 +165,8 @@ export class CareService {
         id,
       );
       if (count >= activeLimit) throw new ApiError(409, "CARE_ACTIVE_LIMIT");
-      await repository.cancelFutureOccurrences(tx, prior, now);
+      await repository.cancelFutureOccurrences(tx, prior, now, true);
+      if (!input.remind) await repository.suppressScheduleReminders(tx, prior);
       const row = await repository.updateSchedule(
         tx,
         owner.id,
@@ -164,6 +190,7 @@ export class CareService {
       const now = await this.clock(tx);
 
       await repository.cancelFutureOccurrences(tx, row, now);
+      await repository.suppressScheduleReminders(tx, row);
       const changed = await repository.cancelSchedule(
         tx,
         owner.id,
@@ -176,7 +203,8 @@ export class CareService {
   }
 
   calendar(token: string, petId: string, query: CareCalendar) {
-    const cursor = decodeCursor(query.after);
+    const scope = calendarScope(petId, query);
+    const cursor = decodeCursor(query.after, scope);
     if (cursor === undefined) throw invalidInput();
     return this.auth.asOwner(token, async (tx, owner) => {
       await requirePet(tx, owner.id, petId);
@@ -203,9 +231,16 @@ export class CareService {
       );
       const page = rows.slice(0, pageSize);
       return {
-        items: page.map((row) => visibleOccurrence(row, now)),
+        items: page.map((row) => {
+          const item = visibleOccurrence(row, now);
+          return query.details === "actions"
+            ? { ...item, action: actionView(row, now) }
+            : item;
+        }),
         nextCursor:
-          rows.length > pageSize ? encodeCursor(page[page.length - 1]!) : null,
+          rows.length > pageSize
+            ? encodeCursor(page[page.length - 1]!, scope)
+            : null,
       };
     });
   }
@@ -223,15 +258,85 @@ export class CareService {
       if (row.scheduled_at > now)
         throw new ApiError(409, "CARE_OCCURRENCE_FUTURE");
 
-      const changed = await repository.writeOutcome(
+      await recordLegacyOutcome(
+        tx,
+        { ownerId: owner.id, petId, occurrenceId: id },
+        row,
+        now,
+        status,
+      );
+      return visibleOccurrence({ ...row, status, marked_at: now }, now);
+    });
+  }
+
+  today(token: string, petId: string, timeZone: string) {
+    return this.auth.asOwner(token, async (tx, owner) => {
+      await requirePet(tx, owner.id, petId);
+      await checkZone(tx, timeZone);
+      const now = await this.clock(tx);
+      const rows = await repository.readTodayRows(
         tx,
         owner.id,
         petId,
-        id,
-        status,
         now,
+        timeZone,
+        todayHorizon,
+        previewLimit,
       );
-      return visibleOccurrence(changed, now);
+      return todayDto(rows, now, timeZone);
+    });
+  }
+
+  action(token: string, petId: string, id: string, input: CareAction) {
+    return this.auth.asOwner(token, async (tx, owner) => {
+      await requirePet(tx, owner.id, petId, true);
+      if (
+        input.kind === "reschedule" &&
+        !(await repository.lockOccurrenceSchedule(tx, owner.id, petId, id))
+      )
+        throw notFound();
+      const row = await repository.lockOccurrence(tx, owner.id, petId, id);
+      if (!row) throw notFound();
+      return changeOccurrence(
+        tx,
+        { ownerId: owner.id, petId, occurrenceId: id },
+        row,
+        input,
+        await this.clock(tx),
+      );
+    });
+  }
+
+  actionHistory(
+    token: string,
+    petId: string,
+    id: string,
+    beforeRevision: number | null,
+  ) {
+    return this.auth.asOwner(token, async (tx, owner) => {
+      await requirePet(tx, owner.id, petId);
+      const key = { ownerId: owner.id, petId, occurrenceId: id };
+      if (!(await occurrenceExists(tx, key))) throw notFound();
+      const limit = 20;
+      const rows = await listHistory(tx, key, beforeRevision, limit + 1);
+      const items = rows.slice(0, limit).map((row) => ({
+        revision: row.revision,
+        kind: row.kind,
+        at: row.happened_at.toISOString(),
+        previousStatus: row.previous_status,
+        status: row.status,
+        previousScheduledAt: row.previous_scheduled_at.toISOString(),
+        scheduledAt: row.scheduled_at.toISOString(),
+        previousMarkedAt: row.previous_marked_at?.toISOString() ?? null,
+        markedAt: row.marked_at?.toISOString() ?? null,
+        previousReminderAt: row.previous_reminder_at?.toISOString() ?? null,
+        reminderAt: row.reminder_at?.toISOString() ?? null,
+      }));
+      return {
+        items,
+        nextBeforeRevision:
+          rows.length > limit ? items[limit - 1]!.revision : null,
+      };
     });
   }
 }
