@@ -805,3 +805,61 @@ void test("zone edit preserves skipped and overdue slots while moving still-futu
   assert.equal(items[1]?.markedAt, null);
   assert.notEqual(items[2]?.id, future.id);
 });
+
+void test("a rejected schedule edit rolls back the previous occurrence and reminder changes", async () => {
+  const o = await owner("edit-rollback");
+  const { id, ...original } = schedule({ remind: true });
+  const path = o.path + "/schedules";
+  const created = await call("POST", path, o.token, { id, ...original });
+  assert.equal(created.status, 201);
+
+  async function snapshot() {
+    const scheduleRows = await pool.query(
+      "SELECT version, title, covered_until FROM care_schedules WHERE owner_id=$1 AND pet_id=$2 AND id=$3",
+      [o.parentId, o.petId, id],
+    );
+    const occurrenceRows = await pool.query(
+      "SELECT id, schedule_version, status, reminder_state, reminder_at FROM care_occurrences WHERE owner_id=$1 AND pet_id=$2 AND schedule_id=$3 ORDER BY id",
+      [o.parentId, o.petId, id],
+    );
+    return {
+      scheduleRows: scheduleRows.rows,
+      occurrenceRows: occurrenceRows.rows,
+    };
+  }
+
+  const before = await snapshot();
+  assert.equal(before.scheduleRows.length, 1);
+  assert.ok(before.occurrenceRows.length > 0);
+  assert.ok(
+    before.occurrenceRows.every(
+      (row) =>
+        row.status === "pending" &&
+        row.reminder_state === "pending" &&
+        row.reminder_at !== null,
+    ),
+  );
+
+  // Reject replacing the schedule row after the edit has stopped the old reminders.
+  await pool.query(
+    "ALTER TABLE care_schedules ADD CONSTRAINT care_test_reject_edit CHECK (title <> 'Synthetic rejected edit')",
+  );
+  const edited = {
+    ...original,
+    title: "Synthetic rejected edit",
+    expectedVersion: 1,
+  };
+  try {
+    const failed = await call("PUT", path + "/" + id, o.token, edited);
+    assert.equal(failed.status, 500);
+    assert.deepEqual(await snapshot(), before);
+  } finally {
+    await pool.query(
+      "ALTER TABLE care_schedules DROP CONSTRAINT care_test_reject_edit",
+    );
+  }
+
+  const retried = await call("PUT", path + "/" + id, o.token, edited);
+  assert.equal(retried.status, 200);
+  assert.equal(retried.body.version, 2);
+});
