@@ -1,10 +1,14 @@
 import { z } from "zod";
-import { petId, requests, responses } from "../contracts.js";
+import { authRequests, authResponses } from "../auth/contracts.js";
+import { petId, petRequests, petResponses } from "../pets/contracts.js";
 import {
   careQueryFields,
   careRequests,
   careResponses,
 } from "../care/contracts.js";
+
+const errorResponse = z.strictObject({ code: z.string() });
+const healthResponse = z.strictObject({ status: z.literal("ok") });
 
 const json = (schema: z.ZodType) => ({
   "application/json": {
@@ -50,7 +54,7 @@ function operation(spec: Operation) {
   ])) {
     result[code] = {
       description: descriptions[code],
-      content: json(responses.error),
+      content: json(errorResponse),
       ...([429, 503].includes(code)
         ? {
             headers: {
@@ -106,15 +110,15 @@ export const openapi = {
     "/health": {
       get: operation({
         summary: "API process health",
-        output: responses.health,
+        output: healthResponse,
       }),
     },
     "/auth/register": {
       post: operation({
         summary:
           "Create a password account with an unverified email identifier",
-        body: requests.register,
-        output: responses.session,
+        body: authRequests.register,
+        output: authResponses.session,
         status: 201,
         errors: [409, 429, 503],
       }),
@@ -122,16 +126,16 @@ export const openapi = {
     "/auth/login": {
       post: operation({
         summary: "Sign in with email and password",
-        body: requests.login,
-        output: responses.session,
+        body: authRequests.login,
+        output: authResponses.session,
         errors: publicAuth,
       }),
     },
     "/auth/google": {
       post: operation({
         summary: "Sign in with a Google ID token",
-        body: requests.google,
-        output: responses.session,
+        body: authRequests.google,
+        output: authResponses.session,
         errors: publicAuth,
       }),
     },
@@ -147,7 +151,7 @@ export const openapi = {
       post: operation({
         summary: "Create a one-time Google deletion nonce",
         protected: true,
-        output: responses.challenge,
+        output: authResponses.challenge,
         status: 201,
         errors: [401, 429],
       }),
@@ -156,13 +160,13 @@ export const openapi = {
       get: operation({
         summary: "Read your own account",
         protected: true,
-        output: responses.account,
+        output: authResponses.account,
         errors: [401],
       }),
       delete: operation({
         summary: "Reauthenticate and permanently delete your account and pets",
         protected: true,
-        body: requests.deleteAccount,
+        body: authRequests.deleteAccount,
         status: 204,
         errors: publicAuth,
       }),
@@ -171,14 +175,14 @@ export const openapi = {
       get: operation({
         summary: "List your pets",
         protected: true,
-        output: responses.pets,
+        output: petResponses.pets,
         errors: [401],
       }),
       post: operation({
         summary: "Create a pet under your account with a client-generated id",
         protected: true,
-        body: requests.createPet,
-        output: responses.pet,
+        body: petRequests.createPet,
+        output: petResponses.pet,
         status: 201,
         errors: [401, 409],
       }),
@@ -248,15 +252,15 @@ export const openapi = {
         summary: "Read your own pet",
         protected: true,
         id: true,
-        output: responses.pet,
+        output: petResponses.pet,
         errors: [400, 401, 404],
       }),
       patch: operation({
         summary: "Update your own pet",
         protected: true,
         id: true,
-        body: requests.patchPet,
-        output: responses.pet,
+        body: petRequests.patchPet,
+        output: petResponses.pet,
         errors: [401, 404],
       }),
       delete: operation({

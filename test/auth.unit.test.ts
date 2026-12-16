@@ -11,7 +11,7 @@ import {
   scopedHash,
 } from "../src/auth/crypto.js";
 import { loadConfig } from "../src/config.js";
-import { emailAddress } from "../src/contracts.js";
+import { emailAddress } from "../src/auth/contracts.js";
 
 const clientId = "synthetic-client.apps.googleusercontent.com";
 const now = 1797440000;

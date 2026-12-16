@@ -11,7 +11,7 @@ import {
   Req,
 } from "@nestjs/common";
 import { Request } from "express";
-import { petId } from "../contracts.js";
+import { petId } from "../pets/contracts.js";
 import { parse } from "../http/error.js";
 import { requireSessionToken } from "../http/session-token.js";
 import { CareService } from "./care.js";

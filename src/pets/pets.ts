@@ -1,6 +1,6 @@
 import { PoolClient } from "pg";
 import { AuthService } from "../auth/auth.js";
-import { CreatePet, PatchPet } from "../contracts.js";
+import { CreatePet, PatchPet } from "./contracts.js";
 import { ApiError } from "../http/error.js";
 
 interface PetRow {

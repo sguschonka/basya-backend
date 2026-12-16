@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { PoolClient } from "pg";
-import { Account, DeleteAccount } from "../contracts.js";
+import { Account, DeleteAccount } from "./contracts.js";
 import { Database } from "../database/database.js";
 import {
   ApiError,

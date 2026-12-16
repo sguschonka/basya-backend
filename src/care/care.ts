@@ -1,7 +1,7 @@
 import { PoolClient } from "pg";
 import { z } from "zod";
 import { AuthService } from "../auth/auth.js";
-import { petId as uuid } from "../contracts.js";
+import { petId as uuid } from "../pets/contracts.js";
 import { ApiError, invalidInput } from "../http/error.js";
 import { CareClock } from "./clock.js";
 import {

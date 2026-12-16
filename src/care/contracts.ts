@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { petId } from "../contracts.js";
+import { petId } from "../pets/contracts.js";
 
 export const localDate = z.iso
   .date()

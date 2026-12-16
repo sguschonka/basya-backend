@@ -1,5 +1,5 @@
 import { OAuth2Client, TokenPayload } from "google-auth-library";
-import { emailAddress } from "../contracts.js";
+import { emailAddress } from "./contracts.js";
 
 export interface GoogleIdentity {
   sub: string;

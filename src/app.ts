@@ -7,16 +7,14 @@ import {
 } from "@nestjs/platform-express";
 import { NextFunction, Request, Response } from "express";
 import { AuthOptions, AuthService } from "./auth/auth.js";
+import { AccountController } from "./auth/controller.js";
 import { CareController } from "./care/controller.js";
 import { CareService } from "./care/care.js";
 import { careClock, CareClock } from "./care/clock.js";
 import { Database } from "./database/database.js";
-import {
-  AccountController,
-  HealthController,
-  PetsController,
-} from "./http/controllers.js";
 import { PublicErrorFilter } from "./http/error.js";
+import { SystemController } from "./http/system-controller.js";
+import { PetsController } from "./pets/controller.js";
 import { PetsService } from "./pets/pets.js";
 
 export interface AppOptions extends AuthOptions {
@@ -34,7 +32,7 @@ export async function createApp(options: AppOptions) {
     const auth = new AuthService(database, options);
     @Module({
       controllers: [
-        HealthController,
+        SystemController,
         AccountController,
         PetsController,
         CareController,
