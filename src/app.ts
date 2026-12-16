@@ -7,6 +7,9 @@ import {
 } from "@nestjs/platform-express";
 import { NextFunction, Request, Response } from "express";
 import { AuthOptions, AuthService } from "./auth/auth.js";
+import { CareController } from "./care/controller.js";
+import { CareService } from "./care/care.js";
+import { careClock, CareClock } from "./care/clock.js";
 import { Database } from "./database/database.js";
 import {
   AccountController,
@@ -19,18 +22,31 @@ import { PetsService } from "./pets/pets.js";
 export interface AppOptions extends AuthOptions {
   databaseUrl: string;
   proxy?: string;
+  careClock?: CareClock;
 }
 
 export async function createApp(options: AppOptions) {
   const database = new Database(options.databaseUrl);
   try {
     await database.pool.query("SELECT id FROM accounts LIMIT 0");
+    await database.pool.query("SELECT id FROM care_schedules LIMIT 0");
+    await database.pool.query("SELECT id FROM care_occurrences LIMIT 0");
     const auth = new AuthService(database, options);
     @Module({
-      controllers: [HealthController, AccountController, PetsController],
+      controllers: [
+        HealthController,
+        AccountController,
+        PetsController,
+        CareController,
+      ],
       providers: [
         { provide: Database, useValue: database },
         { provide: AuthService, useValue: auth },
+        {
+          provide: CareService,
+          useFactory: () =>
+            new CareService(auth, options.careClock ?? careClock),
+        },
         { provide: PetsService, useFactory: () => new PetsService(auth) },
       ],
     })

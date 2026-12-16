@@ -13,6 +13,7 @@
     "format:write": "prettier --write .",
     "start": "node dist/src/main.js",
     "migrate": "node dist/src/database/migrate.js",
+    "care:extend": "node dist/src/care/extend-cli.js",
     "auth:cleanup": "node dist/src/database/cleanup.js",
     "test": "npm run build && node --test dist/test/*.unit.test.js",
     "test:integration": "npm run build && node --test --test-concurrency=1 dist/test/*.integration.test.js"

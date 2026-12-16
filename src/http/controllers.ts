@@ -12,19 +12,14 @@ import {
 } from "@nestjs/common";
 import { Request } from "express";
 import { AuthService } from "../auth/auth.js";
-import { bearerToken } from "../auth/crypto.js";
 import { petId, requests } from "../contracts.js";
 import { PetsService } from "../pets/pets.js";
-import { parse, unauthenticated } from "./error.js";
+import { parse } from "./error.js";
+import { requireSessionToken } from "./session-token.js";
 import { openapi } from "./openapi.js";
 
 const ip = (req: Request) =>
   (req.ip ?? req.socket.remoteAddress ?? "unknown").replace(/^::ffff:/u, "");
-const token = (req: Request) => {
-  const value = bearerToken(req.headers.authorization);
-  if (!value) throw unauthenticated();
-  return value;
-};
 
 @Controller()
 export class HealthController {
@@ -68,24 +63,24 @@ export class AccountController {
   @Post("auth/logout")
   @HttpCode(204)
   logout(@Req() request: Request) {
-    return this.auth.logout(token(request));
+    return this.auth.logout(requireSessionToken(request));
   }
 
   @Get("account")
   account(@Req() request: Request) {
-    return this.auth.account(token(request));
+    return this.auth.account(requireSessionToken(request));
   }
 
   @Post("auth/delete-challenge")
   deleteChallenge(@Req() request: Request) {
-    return this.auth.deleteChallenge(token(request), ip(request));
+    return this.auth.deleteChallenge(requireSessionToken(request), ip(request));
   }
 
   @Delete("account")
   @HttpCode(204)
   deleteAccount(@Req() request: Request, @Body() body: unknown) {
     return this.auth.deleteAccount(
-      token(request),
+      requireSessionToken(request),
       parse(requests.deleteAccount, body),
       ip(request),
     );
@@ -98,17 +93,20 @@ export class PetsController {
 
   @Get()
   list(@Req() request: Request) {
-    return this.pets.list(token(request));
+    return this.pets.list(requireSessionToken(request));
   }
 
   @Post()
   create(@Req() request: Request, @Body() body: unknown) {
-    return this.pets.create(token(request), parse(requests.createPet, body));
+    return this.pets.create(
+      requireSessionToken(request),
+      parse(requests.createPet, body),
+    );
   }
 
   @Get(":id")
   get(@Req() request: Request, @Param("id") id: unknown) {
-    return this.pets.get(token(request), parse(petId, id));
+    return this.pets.get(requireSessionToken(request), parse(petId, id));
   }
 
   @Patch(":id")
@@ -118,7 +116,7 @@ export class PetsController {
     @Body() body: unknown,
   ) {
     return this.pets.patch(
-      token(request),
+      requireSessionToken(request),
       parse(petId, id),
       parse(requests.patchPet, body),
     );
@@ -127,6 +125,6 @@ export class PetsController {
   @Delete(":id")
   @HttpCode(204)
   delete(@Req() request: Request, @Param("id") id: unknown) {
-    return this.pets.delete(token(request), parse(petId, id));
+    return this.pets.delete(requireSessionToken(request), parse(petId, id));
   }
 }

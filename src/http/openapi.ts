@@ -1,11 +1,17 @@
 import { z } from "zod";
 import { petId, requests, responses } from "../contracts.js";
+import {
+  careQueryFields,
+  careRequests,
+  careResponses,
+} from "../care/contracts.js";
 
 const json = (schema: z.ZodType) => ({
   "application/json": {
     schema: z.toJSONSchema(schema, { io: "input", target: "draft-2020-12" }),
   },
 });
+type OperationQuery = Record<string, z.ZodType>;
 interface Operation {
   summary: string;
   output?: z.ZodType;
@@ -13,6 +19,8 @@ interface Operation {
   body?: z.ZodType;
   protected?: boolean;
   id?: boolean;
+  pathIds?: string[];
+  query?: NonNullable<OperationQuery>;
   errors?: readonly number[];
 }
 const descriptions: Record<number, string> = {
@@ -59,15 +67,21 @@ function operation(spec: Operation) {
     ...(spec.body
       ? { requestBody: { required: true, content: json(spec.body) } }
       : {}),
-    ...(spec.id
+    ...(spec.id || spec.pathIds || spec.query
       ? {
           parameters: [
-            {
-              name: "id",
+            ...(spec.id ? ["id"] : (spec.pathIds ?? [])).map((name) => ({
+              name,
               in: "path",
               required: true,
               schema: z.toJSONSchema(petId),
-            },
+            })),
+            ...Object.entries(spec.query ?? {}).map(([name, schema]) => ({
+              name,
+              in: "query",
+              required: !schema.isOptional(),
+              schema: z.toJSONSchema(schema, { io: "input" }),
+            })),
           ],
         }
       : {}),
@@ -167,6 +181,66 @@ export const openapi = {
         output: responses.pet,
         status: 201,
         errors: [401, 409],
+      }),
+    },
+    "/pets/{petId}/care/schedules": {
+      get: operation({
+        summary: "List active care schedules",
+        protected: true,
+        pathIds: ["petId"],
+        output: careResponses.schedules,
+        errors: [400, 401, 404],
+      }),
+      post: operation({
+        summary:
+          "Create a one-time, daily or weekly schedule with explicit local times",
+        protected: true,
+        pathIds: ["petId"],
+        body: careRequests.create,
+        output: careResponses.schedule,
+        status: 201,
+        errors: [401, 404, 409],
+      }),
+    },
+    "/pets/{petId}/care/schedules/{scheduleId}": {
+      put: operation({
+        summary: "Replace future pending events without changing history",
+        protected: true,
+        pathIds: ["petId", "scheduleId"],
+        body: careRequests.edit,
+        output: careResponses.schedule,
+        errors: [401, 404, 409],
+      }),
+    },
+    "/pets/{petId}/care/schedules/{scheduleId}/cancel": {
+      post: operation({
+        summary: "Cancel future pending events and stop pending reminders",
+        protected: true,
+        pathIds: ["petId", "scheduleId"],
+        body: careRequests.cancel,
+        output: careResponses.schedule,
+        errors: [401, 404, 409],
+      }),
+    },
+    "/pets/{petId}/care/occurrences": {
+      get: operation({
+        summary:
+          "Read bounded local-calendar range (up to 62 days; spring gap times omitted and fall overlap occurs once)",
+        protected: true,
+        pathIds: ["petId"],
+        query: careQueryFields,
+        output: careResponses.calendar,
+        errors: [400, 401, 404],
+      }),
+    },
+    "/pets/{petId}/care/occurrences/{occurrenceId}/outcome": {
+      put: operation({
+        summary: "Record done or skipped once after a scheduled time",
+        protected: true,
+        pathIds: ["petId", "occurrenceId"],
+        body: careRequests.outcome,
+        output: careResponses.occurrence,
+        errors: [401, 404, 409],
       }),
     },
     "/pets/{id}": {
