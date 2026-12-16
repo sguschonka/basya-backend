@@ -8,6 +8,7 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "lint": "eslint src test --max-warnings 0",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
@@ -29,10 +30,14 @@
     "zod": "4.6.7"
   },
   "devDependencies": {
+    "@eslint/js": "10.0.1",
     "@types/express": "5.0.6",
     "@types/node": "22.20.8",
     "@types/pg": "8.23.1",
+    "eslint": "10.17.0",
+    "eslint-config-prettier": "10.2.0",
     "prettier": "3.10.3",
-    "typescript": "6.0.3"
+    "typescript": "6.0.3",
+    "typescript-eslint": "8.76.0"
   }
 }

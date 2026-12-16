@@ -80,8 +80,10 @@ scheduler or external service is configured by this repository.
 
 ## Checks
 
-`npm run format`, `npm run typecheck`, and `npm test` are offline after package
-installation. For the integration suite use a **disposable** loopback PostgreSQL
+`npm run lint` checks source and tests with ESLint's recommended TypeScript
+rules and flags unhandled promises. `npm run format` checks Prettier without
+editing files; use `npm run format:write` only to apply formatting deliberately.
+Both checks, `npm run typecheck`, and `npm test` run offline after `npm ci`. For the integration suite use a **disposable** loopback PostgreSQL
 database named `basya_fixture_…` with fixture owner `basya_fixture` and run
 `TEST_DATABASE_URL=… npm run test:integration`. The suite refuses non-loopback
 hosts or other database names and truncates its test tables between scenarios.

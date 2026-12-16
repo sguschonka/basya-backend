@@ -4,6 +4,8 @@ import assert from "node:assert/strict";
 import { after, before, beforeEach, test } from "node:test";
 import { randomUUID, randomBytes } from "node:crypto";
 import { Pool } from "pg";
+import { z } from "zod";
+import { responses } from "../src/contracts.js";
 import {
   alternatePassword,
   fixtureEmail,
@@ -17,12 +19,9 @@ type Claims = {
   email: string;
   nonce?: string;
 };
-type Session = {
-  token: string;
-  expiresAt: string;
-  account: { id: string; email: string; method: "password" | "google" };
-};
-type Reply = { response: Response; body: any };
+type Session = z.output<typeof responses.session>;
+type Reply = { response: Response; body: unknown };
+const openApiPaths = z.object({ paths: z.record(z.string(), z.unknown()) });
 const dbUrl = integrationDatabaseUrl();
 const runtimeUrl = process.env.TEST_RUNTIME_DATABASE_URL ?? dbUrl;
 const proofs = new Map<string, Claims>();
@@ -85,10 +84,10 @@ async function register(email: string): Promise<Session> {
   const result = await call("POST", "/auth/register", { email, password });
   assert.equal(result.response.status, 201);
   assert.equal(result.response.headers.get("cache-control"), "no-store");
-  return result.body;
+  return responses.session.parse(result.body);
 }
 
-test("concurrent direct password signup persists one account and one session across two apps", async () => {
+void test("concurrent direct password signup persists one account and one session across two apps", async () => {
   const email = fixtureEmail("one");
   const both = await Promise.all(
     [0, 1].map((worker) =>
@@ -111,7 +110,7 @@ test("concurrent direct password signup persists one account and one session acr
   const won = both.findIndex((result) => result.response.status === 201);
   const lost = 1 - won;
   assert.deepEqual(both[lost]!.body, { code: "AUTH_REGISTRATION_UNAVAILABLE" });
-  const signed = both[won]!.body as Session;
+  const signed = responses.session.parse(both[won]!.body);
   assert.equal(signed.account.method, "password");
   assert.equal(signed.account.email, email);
   assert.match(signed.token, /^[A-Za-z0-9_-]{43}$/u);
@@ -131,8 +130,9 @@ test("concurrent direct password signup persists one account and one session acr
     password: won ? alternatePassword : password,
   });
   assert.equal(authenticated.response.status, 200);
-  assert.equal(authenticated.body.account.id, signed.account.id);
-  assert.notEqual(authenticated.body.token, signed.token);
+  const authenticatedSession = responses.session.parse(authenticated.body);
+  assert.equal(authenticatedSession.account.id, signed.account.id);
+  assert.notEqual(authenticatedSession.token, signed.token);
   const refused = await call("POST", "/auth/login", {
     email,
     password: lost ? alternatePassword : password,
@@ -153,13 +153,13 @@ test("concurrent direct password signup persists one account and one session acr
     401,
   );
   assert.equal(
-    (await call("GET", "/account", undefined, authenticated.body.token))
+    (await call("GET", "/account", undefined, authenticatedSession.token))
       .response.status,
     200,
   );
 });
 
-test("registration has strict input, durable throttling and no old mail-code endpoints", async () => {
+void test("registration has strict input, durable throttling and no old mail-code endpoints", async () => {
   const email = fixtureEmail("limited-register");
   assert.equal(
     (await call("POST", "/auth/register", { email, password: "weak" })).response
@@ -217,15 +217,20 @@ test("registration has strict input, durable throttling and no old mail-code end
   );
   assert.equal(oldTable.rows[0].name, null);
   const docs = await call("GET", "/openapi.json");
-  assert.equal(
-    docs.body.paths["/auth/register"].post.responses[201].description,
-    "Success",
-  );
-  assert.equal(docs.body.paths["/auth/register/start"], undefined);
-  assert.equal(docs.body.paths["/auth/register/confirm"], undefined);
+  const { paths } = openApiPaths.parse(docs.body);
+  const registration = z
+    .object({
+      post: z.object({
+        responses: z.object({ "201": z.object({ description: z.string() }) }),
+      }),
+    })
+    .parse(paths["/auth/register"]);
+  assert.equal(registration.post.responses[201].description, "Success");
+  assert.equal(paths["/auth/register/start"], undefined);
+  assert.equal(paths["/auth/register/confirm"], undefined);
 });
 
-test("two owners, direct UUID isolation, repeat-create, repeat-login, actual password deletion", async () => {
+void test("two owners, direct UUID isolation, repeat-create, repeat-login, actual password deletion", async () => {
   const a = await register(fixtureEmail("owner-a"));
   const b = await register(fixtureEmail("owner-b"));
   const pet = {
@@ -266,7 +271,11 @@ test("two owners, direct UUID isolation, repeat-create, repeat-login, actual pas
     ).response.status,
     400,
   );
-  assert.equal((await call("GET", "/pets", undefined, b.token)).body.length, 0);
+  assert.equal(
+    responses.pets.parse((await call("GET", "/pets", undefined, b.token)).body)
+      .length,
+    0,
+  );
   for (const method of ["GET", "PATCH", "DELETE"]) {
     const miss = await call(
       method,
@@ -275,7 +284,7 @@ test("two owners, direct UUID isolation, repeat-create, repeat-login, actual pas
       b.token,
     );
     assert.equal(miss.response.status, 404);
-    assert.equal(miss.body.code, "PET_NOT_FOUND");
+    assert.deepEqual(miss.body, { code: "PET_NOT_FOUND" });
   }
   const changed = await call(
     "PATCH",
@@ -284,20 +293,24 @@ test("two owners, direct UUID isolation, repeat-create, repeat-login, actual pas
     a.token,
   );
   assert.equal(changed.response.status, 200);
-  assert.deepEqual(changed.body, {
+  const editedPet = responses.pet.parse(changed.body);
+  assert.deepEqual(editedPet, {
     ...pet,
     name: "Edited",
     birthDate: null,
-    createdAt: changed.body.createdAt,
-    updatedAt: changed.body.updatedAt,
+    createdAt: editedPet.createdAt,
+    updatedAt: editedPet.updatedAt,
   });
   const again = await call("POST", "/auth/login", {
     email: a.account.email,
     password,
   });
   assert.equal(again.response.status, 200);
+  const againSession = responses.session.parse(again.body);
   assert.equal(
-    (await call("GET", "/pets", undefined, again.body.token, 1)).body.length,
+    responses.pets.parse(
+      (await call("GET", "/pets", undefined, againSession.token, 1)).body,
+    ).length,
     2,
   );
   assert.equal(
@@ -332,7 +345,7 @@ test("two owners, direct UUID isolation, repeat-create, repeat-login, actual pas
   );
   assert.deepEqual(state.rows[0], { accounts: 1, pets: 0, sessions: 1 });
   assert.equal(
-    (await call("GET", "/account", undefined, again.body.token)).response
+    (await call("GET", "/account", undefined, againSession.token)).response
       .status,
     401,
   );
@@ -359,7 +372,7 @@ async function googleLogin(claims: Claims, worker = 0) {
 }
 
 for (const first of ["password", "google"] as const) {
-  test(
+  void test(
     "same apparent email keeps password and Google pets separate; first " +
       first,
     async () => {
@@ -370,7 +383,7 @@ for (const first of ["password", "google"] as const) {
       if (first === "google") {
         const signed = await googleLogin(owner);
         assert.equal(signed.response.status, 200);
-        google = signed.body;
+        google = responses.session.parse(signed.body);
         assert.equal(
           (await call("POST", "/auth/login", { email, password })).response
             .status,
@@ -381,7 +394,7 @@ for (const first of ["password", "google"] as const) {
         local = await register(email);
         const signed = await googleLogin(owner);
         assert.equal(signed.response.status, 200);
-        google = signed.body;
+        google = responses.session.parse(signed.body);
       }
       assert.equal(google.account.email, local.account.email);
       assert.equal(google.account.method, "google");
@@ -426,16 +439,20 @@ for (const first of ["password", "google"] as const) {
         { ...owner, email: fixtureEmail("changed") },
         1,
       );
-      assert.equal(localAgain.body.account.id, local.account.id);
-      assert.equal(googleAgain.body.account.id, google.account.id);
+      const localSession = responses.session.parse(localAgain.body);
+      const googleSession = responses.session.parse(googleAgain.body);
+      assert.equal(localSession.account.id, local.account.id);
+      assert.equal(googleSession.account.id, google.account.id);
       assert.equal(
-        (await call("GET", "/pets", undefined, localAgain.body.token)).body
-          .length,
+        responses.pets.parse(
+          (await call("GET", "/pets", undefined, localSession.token)).body,
+        ).length,
         1,
       );
       assert.equal(
-        (await call("GET", "/pets", undefined, googleAgain.body.token)).body
-          .length,
+        responses.pets.parse(
+          (await call("GET", "/pets", undefined, googleSession.token)).body,
+        ).length,
         1,
       );
       assert.equal(
@@ -450,8 +467,8 @@ for (const first of ["password", "google"] as const) {
         204,
       );
       assert.equal(
-        (await call("GET", "/account", undefined, localAgain.body.token))
-          .response.status,
+        (await call("GET", "/account", undefined, localSession.token)).response
+          .status,
         401,
       );
       assert.equal(
@@ -463,7 +480,7 @@ for (const first of ["password", "google"] as const) {
   );
 }
 
-test("concurrent Google signup is unique by subject and delete needs a nonce for the same session", async () => {
+void test("concurrent Google signup is unique by subject and delete needs a nonce for the same session", async () => {
   const email = fixtureEmail("google-direct");
   const claims = { sub: "subject-independent", email };
   const [first, second] = await Promise.all([
@@ -472,8 +489,8 @@ test("concurrent Google signup is unique by subject and delete needs a nonce for
   ]);
   assert.equal(first.response.status, 200);
   assert.equal(second.response.status, 200);
-  const a = first.body as Session;
-  const b = second.body as Session;
+  const a = responses.session.parse(first.body);
+  const b = responses.session.parse(second.body);
   assert.equal(a.account.id, b.account.id);
   assert.notEqual(a.token, b.token);
   const rows = await pool.query(
@@ -485,7 +502,8 @@ test("concurrent Google signup is unique by subject and delete needs a nonce for
     email,
   });
   assert.equal(another.response.status, 200);
-  assert.notEqual(another.body.account.id, a.account.id);
+  const anotherSession = responses.session.parse(another.body);
+  assert.notEqual(anotherSession.account.id, a.account.id);
 
   const challenge = await call(
     "POST",
@@ -494,7 +512,8 @@ test("concurrent Google signup is unique by subject and delete needs a nonce for
     a.token,
   );
   assert.equal(challenge.response.status, 201);
-  assert.match(challenge.body.nonce, /^[A-Za-z0-9_-]{43}$/u);
+  const { nonce } = responses.challenge.parse(challenge.body);
+  assert.match(nonce, /^[A-Za-z0-9_-]{43}$/u);
   const reauth = (input: Claims, token = a.token) =>
     call(
       "DELETE",
@@ -508,32 +527,28 @@ test("concurrent Google signup is unique by subject and delete needs a nonce for
       await reauth({
         ...claims,
         sub: "different-subject-same-email",
-        nonce: challenge.body.nonce,
+        nonce,
       })
     ).response.status,
     401,
   );
   assert.equal(
-    (await reauth({ ...claims, nonce: challenge.body.nonce }, b.token)).response
-      .status,
+    (await reauth({ ...claims, nonce }, b.token)).response.status,
     401,
   );
-  assert.equal(
-    (await reauth({ ...claims, nonce: challenge.body.nonce })).response.status,
-    204,
-  );
+  assert.equal((await reauth({ ...claims, nonce })).response.status, 204);
   assert.equal(
     (await call("GET", "/account", undefined, b.token)).response.status,
     401,
   );
   assert.equal(
-    (await call("GET", "/account", undefined, another.body.token)).response
+    (await call("GET", "/account", undefined, anotherSession.token)).response
       .status,
     200,
   );
 });
 
-test("rate and expiration persist across instances; malformed input exposes no secret", async () => {
+void test("rate and expiration persist across instances; malformed input exposes no secret", async () => {
   const a = await register(fixtureEmail("expiry"));
   await pool.query(
     "UPDATE auth_sessions SET expires_at = clock_timestamp() - interval '1 second'",
@@ -579,13 +594,18 @@ test("rate and expiration persist across instances; malformed input exposes no s
   assert.equal(malformed.headers.get("cache-control"), "no-store");
   const docs = await call("GET", "/openapi.json");
   assert.equal(docs.response.status, 200);
-  assert.equal(
-    docs.body.paths["/account"].delete.security[0].session.length,
-    0,
-  );
+  const { paths } = openApiPaths.parse(docs.body);
+  const accountRoute = z
+    .object({
+      delete: z.object({
+        security: z.array(z.object({ session: z.array(z.string()) })),
+      }),
+    })
+    .parse(paths["/account"]);
+  assert.deepEqual(accountRoute.delete.security[0]?.session, []);
 });
 
-test("account deletion serializes behind an existing write and cascades the committed profile", async () => {
+void test("account deletion serializes behind an existing write and cascades the committed profile", async () => {
   const a = await register(fixtureEmail("serialized-delete"));
   const connection = await pool.connect();
   const pendingPet = randomUUID();
@@ -639,7 +659,7 @@ test("account deletion serializes behind an existing write and cascades the comm
   );
 });
 
-test("bounded auth cleanup retains live sessions and is repeat-safe", async () => {
+void test("bounded auth cleanup retains live sessions and is repeat-safe", async () => {
   const account = await register(fixtureEmail("cleanup"));
   await pool.query(
     "INSERT INTO auth_rate_limits(bucket_key,hits,expires_at) SELECT decode(lpad(to_hex(i),64,'0'),'hex'),1,clock_timestamp()-interval '1 minute' FROM generate_series(1,501) i",

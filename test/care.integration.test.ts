@@ -130,7 +130,7 @@ async function calendar(
   return response.body as { items: Occurrence[]; nextCursor: string | null };
 }
 
-test("real wall time handles spring gap and inclusive end; recurrence IDs are stable", async () => {
+void test("real wall time handles spring gap and inclusive end; recurrence IDs are stable", async () => {
   const o = await owner("spring");
   const draft = schedule();
   const created = await call("POST", o.path + "/schedules", o.token, draft);
@@ -160,7 +160,7 @@ test("real wall time handles spring gap and inclusive end; recurrence IDs are st
   assert.equal(result.nextCursor, null);
 });
 
-test("fall clock repetition is one later occurrence; weekly ISO days and invalid dates are exact", async () => {
+void test("fall clock repetition is one later occurrence; weekly ISO days and invalid dates are exact", async () => {
   now = new Date("2027-10-30T00:00:00Z");
   const o = await owner("fall");
   const one = schedule({
@@ -218,7 +218,7 @@ test("fall clock repetition is one later occurrence; weekly ISO days and invalid
   );
 });
 
-test("mark races are idempotent; timezone edit and cancellation preserve historical events", async () => {
+void test("mark races are idempotent; timezone edit and cancellation preserve historical events", async () => {
   const o = await owner("edit");
   const input = schedule({
     timeZone: "UTC",
@@ -295,7 +295,7 @@ test("mark races are idempotent; timezone edit and cancellation preserve histori
   );
 });
 
-test("owner-scoped writes and explicit skipped doses never become given or a catch-up", async () => {
+void test("owner-scoped writes and explicit skipped doses never become given or a catch-up", async () => {
   const a = await owner("local");
   const b = await owner("other");
   const item = schedule({
@@ -373,7 +373,7 @@ async function notificationSchedule(o: Owner, time = "09:00") {
   return input.id;
 }
 
-test("reminders default to inert; independent runners reserve a private reminder only once", async () => {
+void test("reminders default to inert; independent runners reserve a private reminder only once", async () => {
   const o = await owner("notify");
   await notificationSchedule(o);
   const { Database } = await import("../src/database/database.js");
@@ -425,7 +425,7 @@ test("reminders default to inert; independent runners reserve a private reminder
   }
 });
 
-test("only definite rejection retries, bounded to three; cancellation and a course end close unsent reminders", async () => {
+void test("only definite rejection retries, bounded to three; cancellation and a course end close unsent reminders", async () => {
   const o = await owner("retry");
   const due = await notificationSchedule(o);
   const canceled = await notificationSchedule(o, "10:00");
@@ -501,7 +501,7 @@ test("only definite rejection retries, bounded to three; cancellation and a cour
   }
 });
 
-test("lost sender acknowledgment never starts a second delivery or marks care done", async () => {
+void test("lost sender acknowledgment never starts a second delivery or marks care done", async () => {
   const o = await owner("uncertainty");
   await notificationSchedule(o);
   now = new Date("2027-03-27T09:00:00Z");
@@ -564,7 +564,7 @@ test("lost sender acknowledgment never starts a second delivery or marks care do
   }
 });
 
-test("rolling bounded SQL extends a repeating schedule without replacing existing occurrences", async () => {
+void test("rolling bounded SQL extends a repeating schedule without replacing existing occurrences", async () => {
   const o = await owner("extend");
   const repeating = schedule({
     timeZone: "UTC",
@@ -593,7 +593,7 @@ test("rolling bounded SQL extends a repeating schedule without replacing existin
   assert.ok(before.rows.every((row) => keys.has(row.id)));
 });
 
-test("calendar cursor is bounded, deterministic and never crosses a pet's scope", async () => {
+void test("calendar cursor is bounded, deterministic and never crosses a pet's scope", async () => {
   const a = await owner("page");
   const b = await owner("page-other");
   const same = schedule({
@@ -673,7 +673,7 @@ test("calendar cursor is bounded, deterministic and never crosses a pet's scope"
   );
 });
 
-test("changing only the zone never recreates a completed nominal slot or its reminder", async () => {
+void test("changing only the zone never recreates a completed nominal slot or its reminder", async () => {
   const o = await owner("done-zone");
   const { id, ...fields } = schedule({
     endsOn: null,
@@ -749,7 +749,7 @@ test("changing only the zone never recreates a completed nominal slot or its rem
   }
 });
 
-test("zone edit preserves skipped and overdue slots while moving still-future pending slots", async () => {
+void test("zone edit preserves skipped and overdue slots while moving still-future pending slots", async () => {
   const o = await owner("elapsed-zone");
   const { id, ...fields } = schedule({
     endsOn: "2027-03-27",

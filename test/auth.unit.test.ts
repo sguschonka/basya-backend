@@ -25,7 +25,7 @@ const good = {
   email_verified: true,
 } satisfies TokenPayload;
 
-test("Google claim policy requires issuer, exact audience, lifetime and verified email", () => {
+void test("Google claim policy requires issuer, exact audience, lifetime and verified email", () => {
   assert.deepEqual(verifiedGoogleIdentity(good, [clientId], now), {
     sub: "synthetic-subject",
     email: "owner@gmail.com",
@@ -58,7 +58,7 @@ test("Google claim policy requires issuer, exact audience, lifetime and verified
   );
 });
 
-test("Google deletion proof keeps only canonical opaque nonce format", () => {
+void test("Google deletion proof keeps only canonical opaque nonce format", () => {
   const nonce = randomToken();
   const proof = { ...good, nonce };
   assert.equal(verifiedGoogleIdentity(proof, [clientId], now)?.nonce, nonce);
@@ -69,7 +69,7 @@ test("Google deletion proof keeps only canonical opaque nonce format", () => {
   );
 });
 
-test("configuration fails with safe errors when providers or requirements are missing", () => {
+void test("configuration fails with safe errors when providers or requirements are missing", () => {
   const config = {
     APP_ENV: "development",
     DATABASE_URL: "postgresql://fixture@127.0.0.1/basya_fixture_config",
@@ -92,7 +92,7 @@ test("configuration fails with safe errors when providers or requirements are mi
   );
 });
 
-test("opaque token checks and separate purpose hashes", () => {
+void test("opaque token checks and separate purpose hashes", () => {
   const token = randomToken();
   assert.equal(bearerToken("Bearer " + token), token);
   assert.equal(bearerToken("Bearer " + token + "="), null);
@@ -110,7 +110,7 @@ test("opaque token checks and separate purpose hashes", () => {
   );
 });
 
-test("scrypt records are salted, invalid records and unknown credentials do dummy verifications", async () => {
+void test("scrypt records are salted, invalid records and unknown credentials do dummy verifications", async () => {
   const work = new PasswordWork();
   const phrase = "synthetic test password with a space";
   const result = await work.hash(phrase);
@@ -122,7 +122,7 @@ test("scrypt records are salted, invalid records and unknown credentials do dumm
   assert.equal(await work.verify(phrase, "obsolete"), false);
 });
 
-test("canonical email accepts ordinary mailbox notation and rejects display lists or quoted forms", () => {
+void test("canonical email accepts ordinary mailbox notation and rejects display lists or quoted forms", () => {
   assert.equal(
     emailAddress.parse("  Owner+Tag@Example.Test "),
     "owner+tag@example.test",
