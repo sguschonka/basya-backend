@@ -1,0 +1,6 @@
+AGENTS.md
+package-lock.json
+migrations/
+dist/
+node_modules/
+.env*

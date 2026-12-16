@@ -1,0 +1,94 @@
+import "reflect-metadata";
+import { Module } from "@nestjs/common";
+import { NestFactory } from "@nestjs/core";
+import {
+  ExpressAdapter,
+  NestExpressApplication,
+} from "@nestjs/platform-express";
+import { NextFunction, Request, Response } from "express";
+import { AuthOptions, AuthService } from "./auth/auth.js";
+import { Database } from "./database/database.js";
+import {
+  AccountController,
+  HealthController,
+  PetsController,
+} from "./http/controllers.js";
+import { PublicErrorFilter } from "./http/error.js";
+import { PetsService } from "./pets/pets.js";
+
+export interface AppOptions extends AuthOptions {
+  databaseUrl: string;
+  proxy?: string;
+}
+
+export async function createApp(options: AppOptions) {
+  const database = new Database(options.databaseUrl);
+  try {
+    await database.pool.query("SELECT id FROM accounts LIMIT 0");
+    const auth = new AuthService(database, options);
+    @Module({
+      controllers: [HealthController, AccountController, PetsController],
+      providers: [
+        { provide: Database, useValue: database },
+        { provide: AuthService, useValue: auth },
+        { provide: PetsService, useFactory: () => new PetsService(auth) },
+      ],
+    })
+    class AppModule {}
+
+    const adapter = new ExpressAdapter();
+    adapter.getInstance().disable("x-powered-by");
+    const proxy = options.proxy?.replace(/^::ffff:/u, "");
+    if (proxy) {
+      adapter
+        .getInstance()
+        .set(
+          "trust proxy",
+          (address: string, hop: number) =>
+            hop === 0 && address.replace(/^::ffff:/u, "") === proxy,
+        );
+    }
+    const app = await NestFactory.create<NestExpressApplication>(
+      AppModule,
+      adapter,
+      {
+        bodyParser: false,
+        logger: false,
+        abortOnError: false,
+      },
+    );
+    app.setGlobalPrefix("api/v1");
+    app.use((_req: Request, res: Response, next: NextFunction) => {
+      res.setHeader("Cache-Control", "no-store");
+      res.setHeader("Referrer-Policy", "no-referrer");
+      res.setHeader("X-Content-Type-Options", "nosniff");
+      next();
+    });
+    app.useBodyParser("json", { limit: 16 * 1024, inflate: false });
+    app.use(
+      (error: unknown, _req: Request, res: Response, next: NextFunction) => {
+        const status = (error as { status?: unknown } | null)?.status;
+        if (status === 413 || status === 415 || status === 400) {
+          const code =
+            status === 413
+              ? "BODY_TOO_LARGE"
+              : status === 415
+                ? "UNSUPPORTED_ENCODING"
+                : "INVALID_INPUT";
+          res.status(status).json({ code });
+          return;
+        }
+        if (error) {
+          res.status(500).json({ code: "INTERNAL_ERROR" });
+          return;
+        }
+        next();
+      },
+    );
+    app.useGlobalFilters(new PublicErrorFilter());
+    return app;
+  } catch (error) {
+    await database.close();
+    throw error;
+  }
+}

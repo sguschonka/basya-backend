@@ -1,0 +1,10 @@
+\set ON_ERROR_STOP on
+-- psql -v runtime_role=...; run as the schema owner after migrations.
+-- Use a fresh LOGIN role without memberships in database/DDL owner roles.
+GRANT USAGE ON SCHEMA public TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON accounts TO :"runtime_role";
+-- A tuple lock requires UPDATE on at least one column. No credential/identity changes.
+GRANT UPDATE (created_at) ON accounts TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_limits, pets TO :"runtime_role";
+GRANT SELECT, INSERT, DELETE ON auth_sessions TO :"runtime_role";
+GRANT UPDATE (delete_nonce_hash, delete_nonce_expires_at) ON auth_sessions TO :"runtime_role";
