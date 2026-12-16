@@ -78,19 +78,42 @@ Before enabling the project in any deployment, arrange periodic
 keyed rate buckets intentionally expire even after account deletion. No
 scheduler or external service is configured by this repository.
 
-## Checks
+## Reproducible local check
 
-`npm run lint` checks source and tests with ESLint's recommended TypeScript
-rules and flags unhandled promises. `npm run format` checks Prettier without
-editing files; use `npm run format:write` only to apply formatting deliberately.
-Both checks, `npm run typecheck`, and `npm test` run offline after `npm ci`. For the integration suite use a **disposable** loopback PostgreSQL
-database named `basya_fixture_…` with fixture owner `basya_fixture` and run
-`TEST_DATABASE_URL=… npm run test:integration`. The suite refuses non-loopback
-hosts or other database names and truncates its test tables between scenarios.
-A second optional `TEST_RUNTIME_DATABASE_URL` targets the **same fixture**
-using `basya_fixture_runtime` already granted via the SQL above; use it to
-exercise HTTP with application privileges while setup remains under the fixture
-owner. The Google provider in tests is a local stand-in.
+On macOS or Linux, use Node 22.21+ (22.x) and PostgreSQL 17 server tools
+(`pg_config`, `postgres`, `initdb`, `pg_ctl`, and `psql`). In the backend
+checkout:
+
+```sh
+npm ci
+npm run check:local
+```
+
+If `pg_config` is not on PATH or selects another version, point
+`BASYA_POSTGRES_BIN` to the absolute PostgreSQL 17 bin directory, for example
+`BASYA_POSTGRES_BIN=/opt/homebrew/opt/postgresql@17/bin npm run check:local`.
+
+The check never reads `.env` or accepts an existing database. It rejects
+inherited database URLs and `PG*` overrides before setup. It uses a new private
+temporary PostgreSQL cluster on loopback with random fixture credentials,
+applies migrations twice (fresh and no-op), and runs the committed grants for
+a separate non-owner runtime role. It runs lint, format checking, typechecking,
+build, unit tests, real PostgreSQL HTTP integration tests, and a loopback Nest
+smoke with no real Google request. It stops and removes only the cluster it
+created. This command is not a long-running dev server.
+
+For individual checks, keep using `npm run lint`, `npm run format`,
+`npm run typecheck` and `npm test`. Integration tests may also use a manually
+created **disposable** loopback database named `basya_fixture_…` with owner
+`basya_fixture` via `TEST_DATABASE_URL`; the suite truncates test tables.
+`TEST_RUNTIME_DATABASE_URL` may use `basya_fixture_runtime` on that **same
+fixture** with the grants above. Do not put these values in a shared environment.
+
+In the separate PWA checkout: `npm ci`, then `npm run lint`,
+`npm run format`, `npm run typecheck`, `npm test` and `npm run build`. For
+live browser acceptance, use the synthetic fixture in the PWA README.
+
+Local verification does not provision hosted staging, photo storage or CI.
 
 ## Care schedules (BE-02)
 

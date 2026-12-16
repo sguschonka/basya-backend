@@ -12,6 +12,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "format": "prettier --check .",
     "format:write": "prettier --write .",
+    "check:local": "node scripts/check-local.mjs",
     "start": "node dist/src/main.js",
     "migrate": "node dist/src/database/migrate.js",
     "care:extend": "node dist/src/care/extend-cli.js",
