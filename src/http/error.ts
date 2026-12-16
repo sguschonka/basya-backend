@@ -7,15 +7,9 @@ import {
 import { Response } from "express";
 import { z } from "zod";
 
-export class ApiError extends Error {
-  constructor(
-    readonly status: number,
-    readonly code: string,
-    readonly retryAfter?: number,
-  ) {
-    super(code);
-  }
-}
+import { ApiError } from "../application/api-error.js";
+
+export { ApiError };
 
 export const invalidInput = () => new ApiError(400, "INVALID_INPUT");
 export const authFailed = () => new ApiError(401, "AUTH_FAILED");

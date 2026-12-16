@@ -16,7 +16,8 @@ import { PublicErrorFilter } from "./http/error.js";
 import { SystemController } from "./http/system-controller.js";
 import { PetsController } from "./pets/controller.js";
 import { PetsService } from "./pets/pets.js";
-import { BASYA_PUSH_PUBLIC_KEY, PushController } from "./push/controller.js";
+import { PushSubscriptionsService } from "./push/application/push-subscriptions.js";
+import { PushController } from "./push/controller.js";
 
 export interface AppOptions extends AuthOptions {
   databaseUrl: string;
@@ -45,8 +46,10 @@ export async function createApp(options: AppOptions) {
         { provide: Database, useValue: database },
         { provide: AuthService, useValue: auth },
         {
-          provide: BASYA_PUSH_PUBLIC_KEY,
-          useValue: options.pushPublicKey ?? null,
+          provide: PushSubscriptionsService,
+          useFactory: (auth: AuthService) =>
+            new PushSubscriptionsService(auth, options.pushPublicKey ?? null),
+          inject: [AuthService],
         },
         {
           provide: CareService,
