@@ -6,7 +6,7 @@ import {
   readPushPublicKey,
   readPushVapid,
   validTarget,
-} from "../src/push/transport.js";
+} from "../src/push/policy.js";
 
 const keypair = () => {
   const key = createECDH("prime256v1");

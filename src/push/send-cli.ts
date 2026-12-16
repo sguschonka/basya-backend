@@ -2,7 +2,8 @@ import { CareReminderRunner } from "../care/reminders.js";
 import { databaseUrl } from "../config.js";
 import { Database } from "../database/database.js";
 import { bindCarePush } from "./reminder-sender.js";
-import { createWebPushTransport, readPushVapid } from "./transport.js";
+import { readPushVapid } from "./policy.js";
+import { createWebPushTransport } from "./transport.js";
 
 async function main() {
   if (process.env.BASYA_PUSH_ENABLED !== "true") return;

@@ -1,8 +1,22 @@
 import type { PoolClient } from "pg";
 
 import { Database } from "../database/database.js";
-import type { PushReference } from "../push/contracts.js";
 import { CareClock, careClock } from "./clock.js";
+import {
+  claimReminder,
+  finishReminder,
+  listDueReminders,
+  lockPendingReminder,
+  lockReminderOwner,
+  stopExpiredReminders,
+  stopPendingReminder,
+  type ReminderBinding,
+  type ReminderCandidate,
+  type ReminderClaim,
+  type ReminderResult,
+} from "./infrastructure/reminder-repository.js";
+
+export type { ReminderResult } from "./infrastructure/reminder-repository.js";
 
 export interface CareReminder {
   ownerId: string;
@@ -11,8 +25,6 @@ export interface CareReminder {
   // Deliberately no labels, schedule details, notes or dose info.
   kind: "care";
 }
-export type ReminderResult =
-  "accepted" | "retryable-rejected" | "stopped" | "unknown";
 export interface ReminderPort {
   send(reminder: CareReminder, signal: AbortSignal): Promise<ReminderResult>;
 }
@@ -22,7 +34,7 @@ interface ReminderTiming {
   readonly now: Date;
 }
 interface PreparedReminder {
-  readonly binding: PushReference;
+  readonly binding: ReminderBinding;
   readonly send: (signal: AbortSignal) => Promise<ReminderResult>;
 }
 export interface BoundReminderPort {
@@ -30,24 +42,11 @@ export interface BoundReminderPort {
     transaction: PoolClient,
     reminder: CareReminder,
     timing: ReminderTiming,
-    binding: PushReference | null,
+    binding: ReminderBinding | null,
   ): Promise<PreparedReminder | undefined>;
 }
 
-interface Candidate {
-  owner_id: string;
-  pet_id: string;
-  id: string;
-}
-interface ReadyCandidate {
-  scheduled_at: Date;
-  reminder_until: Date;
-  reminder_at: Date;
-  push_subscription_id: string | null;
-  push_subscription_version: number | null;
-}
-interface Attempt extends Candidate {
-  reminder_attempt: number;
+interface Attempt extends ReminderCandidate, ReminderClaim {
   send: (signal: AbortSignal) => Promise<ReminderResult>;
 }
 const batchLimit = 16;
@@ -97,16 +96,7 @@ export class CareReminderRunner {
 
   private async stopExpired() {
     await this.db.transaction(async (tx) => {
-      const now = await this.clock(tx);
-      await tx.query(
-        "WITH expiry AS (" +
-          " SELECT owner_id,pet_id,id FROM care_occurrences WHERE reminder_at<=$1 AND (" +
-          " reminder_state='sending' OR (reminder_state='pending' AND (status<>'pending' OR reminder_until<=$1)))" +
-          " ORDER BY reminder_at,id LIMIT 200 FOR UPDATE SKIP LOCKED)" +
-          " UPDATE care_occurrences o SET reminder_state='stopped',reminder_at=NULL FROM expiry e" +
-          " WHERE (o.owner_id,o.pet_id,o.id)=(e.owner_id,e.pet_id,e.id)",
-        [now],
-      );
+      await stopExpiredReminders(tx, await this.clock(tx));
     });
   }
 
@@ -114,29 +104,19 @@ export class CareReminderRunner {
     sender: ReminderPort | BoundReminderPort,
   ): Promise<Attempt | undefined> {
     return this.db.transaction(async (tx) => {
-      const candidates = await tx.query<Candidate>(
-        "SELECT owner_id,pet_id,id FROM care_occurrences WHERE reminder_state='pending' AND status='pending' " +
-          "AND reminder_at<=$1 AND reminder_until>$1 AND reminder_attempt<$2 ORDER BY reminder_at,id LIMIT $3",
-        [await this.clock(tx), attemptLimit, batchLimit],
+      const candidates = await listDueReminders(
+        tx,
+        await this.clock(tx),
+        attemptLimit,
+        batchLimit,
       );
-      for (const candidate of candidates.rows) {
+      for (const candidate of candidates) {
         if ("prepare" in sender) {
           // Serialize the bound target with logout, replacement and account
           // deletion under the same owner-first lock used by care writes.
-          const owner = await tx.query(
-            "SELECT id FROM accounts WHERE id=$1 FOR SHARE",
-            [candidate.owner_id],
-          );
-          if (!owner.rows[0]) continue;
+          if (!(await lockReminderOwner(tx, candidate.owner_id))) continue;
         }
-        const key = [candidate.owner_id, candidate.pet_id, candidate.id];
-        const planned = (
-          await tx.query<ReadyCandidate>(
-            "SELECT scheduled_at,reminder_at,reminder_until,push_subscription_id,push_subscription_version FROM care_occurrences " +
-              "WHERE owner_id=$1 AND pet_id=$2 AND id=$3 AND reminder_state='pending' AND status='pending' AND reminder_attempt<$4 FOR UPDATE SKIP LOCKED",
-            [...key, attemptLimit],
-          )
-        ).rows[0];
+        const planned = await lockPendingReminder(tx, candidate, attemptLimit);
         if (!planned) continue;
 
         const now = await this.clock(tx);
@@ -170,27 +150,17 @@ export class CareReminderRunner {
               )
             : undefined;
         if ("prepare" in sender && !prepared) {
-          await tx.query(
-            "UPDATE care_occurrences SET reminder_state='stopped',reminder_at=NULL WHERE owner_id=$1 AND pet_id=$2 AND id=$3",
-            key,
-          );
+          await stopPendingReminder(tx, candidate);
           continue;
         }
         if (!("prepare" in sender) && before !== null) continue;
-        const marked = (
-          await tx.query<{ reminder_attempt: number }>(
-            "UPDATE care_occurrences SET reminder_state='sending',reminder_attempt=reminder_attempt+1," +
-              "reminder_at=$4::timestamptz+($5::integer*interval '1 second'),push_subscription_id=$6,push_subscription_version=$7 " +
-              "WHERE owner_id=$1 AND pet_id=$2 AND id=$3 AND reminder_at<=$4 AND reminder_until>$4 RETURNING reminder_attempt",
-            [
-              ...key,
-              now,
-              claimSeconds,
-              prepared?.binding.id ?? null,
-              prepared?.binding.version ?? null,
-            ],
-          )
-        ).rows[0];
+        const marked = await claimReminder(
+          tx,
+          candidate,
+          now,
+          claimSeconds,
+          prepared?.binding ?? null,
+        );
         if (!marked) continue;
         if (prepared) return { ...candidate, ...marked, send: prepared.send };
         if (!("prepare" in sender))
@@ -210,24 +180,7 @@ export class CareReminderRunner {
       const retryAt = new Date(
         now.valueOf() + (attempt.reminder_attempt === 1 ? 2 : 5) * 60000,
       );
-      await tx.query(
-        "UPDATE care_occurrences SET " +
-          " reminder_state=CASE WHEN $5='accepted' THEN 'sent'" +
-          " WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending'" +
-          " AND $7<reminder_until THEN 'pending' ELSE 'stopped' END," +
-          " reminder_at=CASE WHEN $5='retryable-rejected' AND reminder_attempt<$6 AND status='pending'" +
-          " AND $7<reminder_until THEN $7 ELSE NULL END" +
-          " WHERE owner_id=$1 AND pet_id=$2 AND id=$3 AND reminder_attempt=$4 AND reminder_state='sending'",
-        [
-          attempt.owner_id,
-          attempt.pet_id,
-          attempt.id,
-          attempt.reminder_attempt,
-          result,
-          attemptLimit,
-          retryAt,
-        ],
-      );
+      await finishReminder(tx, attempt, result, attemptLimit, retryAt);
     });
   }
 }

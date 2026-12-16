@@ -6,7 +6,7 @@ import type {
   PushStatus,
   PushSubscriptionInput,
 } from "./contracts.js";
-import { approvedEndpoint, validTarget } from "./transport.js";
+import { approvedEndpoint, validTarget } from "./policy.js";
 
 interface SubscriptionRow {
   id: string;

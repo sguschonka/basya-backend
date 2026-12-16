@@ -1,7 +1,7 @@
 import { createApp } from "./app.js";
 import { googleVerifier } from "./auth/providers.js";
 import { loadConfig } from "./config.js";
-import { readPushPublicKey } from "./push/transport.js";
+import { readPushPublicKey } from "./push/policy.js";
 
 async function main() {
   let config: ReturnType<typeof loadConfig>;
