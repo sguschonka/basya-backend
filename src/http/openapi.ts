@@ -7,6 +7,7 @@ import {
   careResponses,
 } from "../care/contracts.js";
 
+import { careTemplateList } from "../care/templates/catalog.js";
 import { pushReference, pushRequests } from "../push/contracts.js";
 
 const errorResponse = z.strictObject({ code: z.string() });
@@ -236,6 +237,14 @@ export const openapi = {
         output: petResponses.pet,
         status: 201,
         errors: [401, 409],
+      }),
+    },
+    "/care/templates": {
+      get: operation({
+        summary: "List editable care templates without scheduling a task",
+        protected: true,
+        output: careTemplateList,
+        errors: [401],
       }),
     },
     "/pets/{petId}/care/schedules": {

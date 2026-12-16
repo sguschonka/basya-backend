@@ -11,6 +11,7 @@ import { AccountController } from "./auth/controller.js";
 import { CareController } from "./care/controller.js";
 import { CareService } from "./care/care.js";
 import { careClock, CareClock } from "./care/clock.js";
+import { CareTemplatesController } from "./care/templates/controller.js";
 import { Database } from "./database/database.js";
 import { PublicErrorFilter } from "./http/error.js";
 import { SystemController } from "./http/system-controller.js";
@@ -40,6 +41,7 @@ export async function createApp(options: AppOptions) {
         AccountController,
         PetsController,
         CareController,
+        CareTemplatesController,
         PushController,
       ],
       providers: [
