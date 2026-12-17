@@ -1,3 +1,4 @@
+import { avatarStorage } from "./attachments/storage.js";
 import { createApp } from "./app.js";
 import { googleVerifier } from "./auth/providers.js";
 import { loadConfig } from "./config.js";
@@ -14,6 +15,7 @@ async function main() {
     return;
   }
   const app = await createApp({
+    avatarStore: avatarStorage(process.env),
     databaseUrl: config.databaseUrl,
     secret: config.secret,
     proxy: config.proxy,

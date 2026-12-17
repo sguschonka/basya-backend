@@ -276,3 +276,28 @@ under /api/v1/pets/:petId/weights.
 - A care schedule of kind care may carry measurement "weight". Each
   occurrence retains the marker at generation time. Unmarked objects
   omit the property. Recording weight does not complete an occurrence.
+
+### Private avatars (migration 006)
+
+After migrations, reapply database/runtime-grants.sql. Configure AVATAR_BUCKET,
+AWS_REGION and standard AWS credentials via the runtime role. Optionally set
+AVATAR_S3_ENDPOINT to an HTTPS S3-compatible endpoint. Use a private bucket
+with public access blocked and GetObject, PutObject, DeleteObject restricted
+to avatars/*. Configure bucket CORS for GET from the PWA origin only. Without
+a bucket, uploads and signing return 503. All routes require the owner's token.
+
+- PUT /api/v1/pets/:petId/avatar accepts a raw JPEG, PNG or WebP body,
+  matching Content-Type, up to 5 MiB and 24 MP. The server re-encodes to
+  WebP (up to 1600 px, 192 px thumbnail), strips metadata and returns
+  avatarVersion. A failed replacement leaves the old pointer intact.
+- GET the same URL with size=full or size=thumb. Follow the 302 to a signed
+  GET valid for 60 seconds. Never log the redirect or forward bearer headers
+  to storage. Already issued links can remain usable until expiry.
+- DELETE clears the pointer (204). Schedule npm run avatars:cleanup every
+  five minutes after build. Each invocation handles up to 50 jobs. Replaced
+  or removed versions become eligible after two minutes, unattached uploads
+  after one hour. Failed jobs retry after five minutes. Monitor failures.
+- Back up PostgreSQL and the private prefix together. During restore pause
+  cleanup and writes, restore referenced pairs and database to the same point,
+  verify both sizes via an owner session, then resume workers. If bucket
+  versioning is enabled configure expiry for non-current objects as well.

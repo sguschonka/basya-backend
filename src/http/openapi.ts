@@ -1,3 +1,4 @@
+import { avatarQuery } from "../attachments/controller.js";
 import { z } from "zod";
 import { authRequests, authResponses } from "../auth/contracts.js";
 import { petId, petRequests, petResponses } from "../pets/contracts.js";
@@ -13,7 +14,7 @@ import { careTemplateList } from "../care/templates/catalog.js";
 import { pushReference, pushRequests } from "../push/contracts.js";
 
 import * as weights from "../measurements/contracts.js";
-const weightRoute = {
+const petRoute = {
   protected: true,
   pathIds: ["petId"],
   errors: [400, 401, 404],
@@ -55,7 +56,12 @@ function operation(spec: Operation) {
   const status = spec.status ?? 200;
   const result: Record<string, unknown> = {
     [status]: {
-      description: status === 204 ? "No content" : "Success",
+      description:
+        status === 302
+          ? "Signed avatar redirect"
+          : status === 204
+            ? "No content"
+            : "Success",
       ...(spec.output ? { content: json(spec.output) } : {}),
     },
   };
@@ -124,32 +130,65 @@ export const openapi = {
     },
   },
   paths: {
+    "/pets/{petId}/avatar": {
+      get: {
+        ...operation({
+          ...petRoute,
+          summary: "Redirect to a private 60-second avatar link",
+          query: avatarQuery.shape,
+          status: 302,
+          errors: [400, 401, 404, 503],
+        }),
+      },
+      put: {
+        ...operation({
+          ...petRoute,
+          summary: "Replace pet photo (5 MiB, 24 MP maximum)",
+          output: z.strictObject({ avatarVersion: z.uuid() }),
+          errors: [400, 401, 404, 413, 415, 503],
+        }),
+        requestBody: {
+          required: true,
+          content: Object.fromEntries(
+            ["image/jpeg", "image/png", "image/webp"].map((type) => [
+              type,
+              { schema: { type: "string", format: "binary" } },
+            ]),
+          ),
+        },
+      },
+      delete: operation({
+        ...petRoute,
+        summary: "Remove pet photo",
+        status: 204,
+      }),
+    },
     "/pets/{petId}/weights": {
       get: operation({
-        ...weightRoute,
+        ...petRoute,
         summary: "Weight history, newest first",
         query: weights.historyQuery.shape,
         output: weights.weightHistory,
       }),
       post: operation({
-        ...weightRoute,
+        ...petRoute,
         summary: "Record grams at an instant",
         status: 201,
-        errors: [...weightRoute.errors, 409],
+        errors: [...petRoute.errors, 409],
         body: weights.createWeight,
         output: weights.weight,
       }),
     },
     "/pets/{petId}/weights/{id}": {
       patch: operation({
-        ...weightRoute,
+        ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Edit a weight",
         body: weights.patchWeight,
         output: weights.weight,
       }),
       delete: operation({
-        ...weightRoute,
+        ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Delete a weight",
         status: 204,
@@ -157,7 +196,7 @@ export const openapi = {
     },
     "/pets/{petId}/weights/summary": {
       get: operation({
-        ...weightRoute,
+        ...petRoute,
         summary: "Latest weight and ascending chart",
         query: weights.summaryQuery.shape,
         output: weights.weightSummary,

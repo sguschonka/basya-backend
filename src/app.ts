@@ -1,4 +1,7 @@
 import "reflect-metadata";
+import { AvatarController } from "./attachments/controller.js";
+import { Avatars } from "./attachments/avatars.js";
+import type { AvatarStore } from "./attachments/storage.js";
 import { WeightsController } from "./measurements/controller.js";
 import { WeightsService } from "./measurements/service.js";
 import { Module } from "@nestjs/common";
@@ -23,6 +26,7 @@ import { PushSubscriptionsService } from "./push/application/push-subscriptions.
 import { PushController } from "./push/controller.js";
 
 export interface AppOptions extends AuthOptions {
+  avatarStore?: AvatarStore;
   databaseUrl: string;
   proxy?: string;
   careClock?: CareClock;
@@ -43,12 +47,17 @@ export async function createApp(options: AppOptions) {
         SystemController,
         AccountController,
         PetsController,
+        AvatarController,
         WeightsController,
         CareController,
         CareTemplatesController,
         PushController,
       ],
       providers: [
+        {
+          provide: Avatars,
+          useFactory: () => new Avatars(auth, options.avatarStore),
+        },
         {
           provide: WeightsService,
           useFactory: () =>
@@ -99,6 +108,18 @@ export async function createApp(options: AppOptions) {
       res.setHeader("Referrer-Policy", "no-referrer");
       res.setHeader("X-Content-Type-Options", "nosniff");
       next();
+    });
+    app.useBodyParser("raw", {
+      limit: 5 * 1024 * 1024,
+      inflate: false,
+      type: (req) =>
+        req.method === "PUT" &&
+        /^\/api\/v1\/pets\/[^/]+\/avatar\/?$/u.test(
+          (req.url ?? "").split("?")[0] ?? "",
+        ) &&
+        /^image\/(jpeg|png|webp)(;|$)/iu.test(
+          req.headers["content-type"] ?? "",
+        ),
     });
     app.useBodyParser("json", { limit: 16 * 1024, inflate: false });
     app.use(
