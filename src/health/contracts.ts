@@ -29,3 +29,38 @@ export const vaccine = z.strictObject({
   scheduleId: z.uuid().nullable(),
   photoVersion: z.uuid().nullable(),
 });
+
+const medication = z.strictObject({
+  name: label,
+  dosage: z
+    .string()
+    .trim()
+    .min(1)
+    .max(200)
+    .regex(/^[^\p{Cc}\p{Cf}]+$/u),
+  times: z
+    .array(time)
+    .min(1)
+    .max(8)
+    .refine((a) => new Set(a).size === a.length),
+});
+const course = {
+  id: z.uuid(),
+  name: label,
+  startsOn: localDate,
+  endsOn: localDate.nullable(),
+  ...careTodayQueryFields,
+};
+export const treatmentCreate = z
+  .strictObject({ ...course, medications: z.array(medication).min(1).max(8) })
+  .refine((c) => !c.endsOn || c.endsOn >= c.startsOn);
+export const treatment = z.strictObject({
+  ...course,
+  medications: z.array(medication.extend({ scheduleId: z.uuid() })),
+  status: z.enum(["planned", "active", "completed", "stopped"]),
+  currentDay: z.number().int().nonnegative(),
+  totalDays: z.number().int().positive().nullable(),
+  stoppedAt: z.iso.datetime().nullable(),
+  nextIntakeAt: z.iso.datetime().nullable(),
+  overdueCount: z.number().int().nonnegative(),
+});

@@ -93,3 +93,74 @@ void test("vaccinations isolate photos and reschedule exactly once", async (t) =
   assert.equal((await day())[0]?.status, "done");
   assert.equal((await call("GET", photo, a)).status, 404);
 });
+
+const courseData = () => ({
+  id: randomUUID(),
+  name: "Synthetic",
+  timeZone,
+  startsOn: "2026-12-14",
+  endsOn: "2026-12-23",
+  medications: [
+    { name: "A", dosage: "owner entry", times: ["18:00", "10:00"] },
+    { name: "B", dosage: "owner entry", times: ["12:00"] },
+  ],
+});
+void test("treatment progress, replay, overdue and stop preserve the shared journal", async (t) => {
+  const { call, register, pet, state } = await healthFixture(t);
+  const a = await register("course-a"),
+    b = await register("course-b");
+  const path = pet + "/treatments",
+    input = courseData(),
+    one = path + "/" + input.id;
+  const post = async () =>
+    schema.treatment.parse(await (await call("POST", path, a, input)).json());
+  const row = await post();
+  assert.deepEqual(await post(), row);
+  assert.equal(row.currentDay, 4);
+  assert.equal(row.totalDays, 10);
+  assert.equal(row.nextIntakeAt, "2026-12-17T07:00:00.000Z");
+  assert.equal((await call("GET", one, b)).status, 404);
+  assert.equal((await call("POST", one + "/stop", b)).status, 404);
+  assert.equal(
+    (await call("POST", path, a, { ...input, name: "changed" })).status,
+    409,
+  );
+  state.now = new Date("2026-12-17T07:01:00Z");
+  const current = schema.treatment.parse(
+    await (await call("GET", one, a)).json(),
+  );
+  assert.equal(current.overdueCount, 1);
+  assert.equal(current.nextIntakeAt, "2026-12-17T09:00:00.000Z");
+  const day = async () =>
+    careResponses.calendar.parse(
+      await (
+        await call(
+          "GET",
+          pet +
+            "/care/occurrences?from=2026-12-17&to=2026-12-17&timeZone=Europe%2FMinsk",
+          a,
+        )
+      ).json(),
+    ).items;
+  const events = await day();
+  assert.equal(events.length, 3);
+  const outcome = pet + "/care/occurrences/" + events[0]!.id + "/outcome";
+  const done = () => call("PUT", outcome, a, { status: "done" });
+  const first = await done();
+  assert.equal(first.status, 200);
+  const stop = async () =>
+    schema.treatment.parse(await (await call("POST", one + "/stop", a)).json());
+  const stopped = await stop();
+  assert.equal(stopped.status, "stopped");
+  assert.equal(stopped.nextIntakeAt, null);
+  assert.deepEqual(await stop(), stopped);
+  assert.deepEqual(await (await done()).json(), await first.json());
+  assert.equal(
+    (await call("PUT", outcome, a, { status: "skipped" })).status,
+    409,
+  );
+  assert.deepEqual(
+    (await day()).map((e) => e.status),
+    ["done"],
+  );
+});

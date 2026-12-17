@@ -167,6 +167,37 @@ export const openapi = {
     },
   },
   paths: {
+    "/pets/{petId}/treatments": {
+      get: operation({
+        ...petRoute,
+        summary: "List treatments",
+        output: health.treatment.array(),
+      }),
+      post: operation({
+        ...petRoute,
+        summary: "Create treatment and dosing schedules",
+        status: 201,
+        body: health.treatmentCreate,
+        output: health.treatment,
+        errors: [400, 401, 404, 409],
+      }),
+    },
+    "/pets/{petId}/treatments/{id}": {
+      get: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Treatment and next intake",
+        output: health.treatment,
+      }),
+    },
+    "/pets/{petId}/treatments/{id}/stop": {
+      post: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Stop treatment",
+        output: health.treatment,
+      }),
+    },
     "/pets/{petId}/avatar": photoRoutes(["petId"]),
     "/pets/{petId}/vaccinations/{id}/photo": photoRoutes(["petId", "id"]),
     "/pets/{petId}/vaccinations": {

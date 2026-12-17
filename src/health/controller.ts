@@ -1,3 +1,4 @@
+import { courses, course, createCourse, stopCourse } from "./treatments.js";
 import {
   Controller,
   Get,
@@ -120,6 +121,57 @@ export class HealthController {
       requireSessionToken(req),
       parse(petId, pet),
       parse(petId, id),
+    );
+  }
+
+  @Get("treatments")
+  treatments(@Req() req: Request, @Param("petId") pet: string) {
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      false,
+      (ctx) => courses(ctx),
+    );
+  }
+  @Get("treatments/:id")
+  treatment(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+  ) {
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      false,
+      (ctx) => course(ctx, parse(petId, id)),
+    );
+  }
+  @Post("treatments")
+  create(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(schema.treatmentCreate, body);
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      true,
+      (ctx) => createCourse(ctx, input),
+    );
+  }
+  @Post("treatments/:id/stop")
+  @HttpCode(200)
+  stop(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+  ) {
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      true,
+      (ctx) => stopCourse(ctx, parse(petId, id)),
     );
   }
 }

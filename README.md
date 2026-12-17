@@ -323,3 +323,17 @@ reminder on a historical record, or DELETE /:id to remove the record.
 Only this module manages the associated care schedule. Completed
 occurrences keep their history. PUT, GET and DELETE /:id/photo use the
 same private image contract and cleanup process as pet avatars.
+
+### Treatments (009)
+
+GET or POST /api/v1/pets/:petId/treatments. Supply id (UUID), name,
+timeZone, startsOn, endsOn (inclusive or null), and medications (1–8).
+Each medication has name, owner-entered dosage text and times (1–8 unique
+local HH:MM values per day). The API neither calculates doses nor creates
+past administrations. Daily reminders follow the existing care DST rules.
+
+GET /:id under that collection returns the assignments and schedule IDs,
+local currentDay/totalDays, nextIntakeAt and overdueCount. Confirm a dose
+only through the existing care occurrence outcome route. POST /:id/stop
+is idempotent and retires outstanding slots, preserving explicit outcomes.
+A retry of the original creation does not restart a stopped course.
