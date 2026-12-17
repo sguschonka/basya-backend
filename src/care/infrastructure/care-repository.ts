@@ -9,6 +9,7 @@ import type { ScheduleKey } from "../materialize.js";
 
 export interface ScheduleRow extends ScheduleKey {
   version: number;
+  managed: boolean;
   title: string;
   measurement: "weight" | null;
   kind: CareSchedule["kind"];
@@ -41,7 +42,7 @@ export interface OccurrenceRow {
   action_revision: number;
   manually_rescheduled: boolean;
 }
-const scheduleFields = `owner_id,pet_id,id,version,title,kind,measurement,time_zone,
+const scheduleFields = `owner_id,pet_id,id,version,managed,title,kind,measurement,time_zone,
   to_char(starts_on,'YYYY-MM-DD') AS starts_on,to_char(ends_on,'YYYY-MM-DD') AS ends_on,
   frequency,ARRAY(SELECT left(t::text,5) FROM unnest(local_times) AS t) AS times,
   weekdays,remind,cancelled_at`;

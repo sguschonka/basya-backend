@@ -1,3 +1,4 @@
+import * as health from "../health/contracts.js";
 import { avatarQuery } from "../attachments/controller.js";
 import { z } from "zod";
 import { authRequests, authResponses } from "../auth/contracts.js";
@@ -116,6 +117,42 @@ function operation(spec: Operation) {
 }
 const publicAuth = [401, 429, 503] as const;
 
+const photoRoutes = (pathIds: string[]) => ({
+  get: {
+    ...operation({
+      ...petRoute,
+      pathIds,
+      summary: "Redirect to a private 60-second avatar link",
+      query: avatarQuery.shape,
+      status: 302,
+      errors: [400, 401, 404, 503],
+    }),
+  },
+  put: {
+    ...operation({
+      ...petRoute,
+      pathIds,
+      summary: "Replace pet photo (5 MiB, 24 MP maximum)",
+      output: z.strictObject({ avatarVersion: z.uuid() }),
+      errors: [400, 401, 404, 413, 415, 503],
+    }),
+    requestBody: {
+      required: true,
+      content: Object.fromEntries(
+        ["image/jpeg", "image/png", "image/webp"].map((type) => [
+          type,
+          { schema: { type: "string", format: "binary" } },
+        ]),
+      ),
+    },
+  },
+  delete: operation({
+    ...petRoute,
+    pathIds,
+    summary: "Remove pet photo",
+    status: 204,
+  }),
+});
 export const openapi = {
   openapi: "3.1.0",
   info: { title: "Basya API", version: "0.1.0" },
@@ -130,36 +167,36 @@ export const openapi = {
     },
   },
   paths: {
-    "/pets/{petId}/avatar": {
-      get: {
-        ...operation({
-          ...petRoute,
-          summary: "Redirect to a private 60-second avatar link",
-          query: avatarQuery.shape,
-          status: 302,
-          errors: [400, 401, 404, 503],
-        }),
-      },
-      put: {
-        ...operation({
-          ...petRoute,
-          summary: "Replace pet photo (5 MiB, 24 MP maximum)",
-          output: z.strictObject({ avatarVersion: z.uuid() }),
-          errors: [400, 401, 404, 413, 415, 503],
-        }),
-        requestBody: {
-          required: true,
-          content: Object.fromEntries(
-            ["image/jpeg", "image/png", "image/webp"].map((type) => [
-              type,
-              { schema: { type: "string", format: "binary" } },
-            ]),
-          ),
-        },
-      },
+    "/pets/{petId}/avatar": photoRoutes(["petId"]),
+    "/pets/{petId}/vaccinations/{id}/photo": photoRoutes(["petId", "id"]),
+    "/pets/{petId}/vaccinations": {
+      get: operation({
+        ...petRoute,
+        summary: "Vaccination records",
+        output: health.vaccine.array(),
+      }),
+      post: operation({
+        ...petRoute,
+        summary: "Record vaccination or planned reminder",
+        body: health.vaccineCreate,
+        status: 201,
+        output: health.vaccine,
+        errors: [400, 401, 404, 409],
+      }),
+    },
+    "/pets/{petId}/vaccinations/{id}": {
+      patch: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Edit or reschedule vaccination",
+        body: health.vaccineEdit,
+        output: health.vaccine,
+        errors: [400, 401, 404, 409],
+      }),
       delete: operation({
         ...petRoute,
-        summary: "Remove pet photo",
+        pathIds: ["petId", "id"],
+        summary: "Remove vaccination and future reminder",
         status: 204,
       }),
     },

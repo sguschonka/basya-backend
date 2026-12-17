@@ -1,0 +1,125 @@
+import {
+  Controller,
+  Get,
+  Post,
+  Put,
+  Delete,
+  Patch,
+  Inject,
+  Req,
+  Param,
+  Query,
+  Body,
+  Redirect,
+  HttpCode,
+} from "@nestjs/common";
+import type { Request } from "express";
+import { requireSessionToken } from "../http/session-token.js";
+import { ApiError, parse } from "../http/error.js";
+import { petId } from "../pets/contracts.js";
+import { Avatars } from "../attachments/avatars.js";
+import { avatarQuery } from "../attachments/controller.js";
+import { HealthScope } from "./scope.js";
+import * as schema from "./contracts.js";
+import { vaccines, saveVaccine, deleteVaccine } from "./vaccinations.js";
+
+@Controller("pets/:petId")
+export class HealthController {
+  constructor(
+    @Inject(HealthScope) private readonly scope: HealthScope,
+    @Inject(Avatars) private readonly images: Avatars,
+  ) {}
+  @Get("vaccinations")
+  list(@Req() req: Request, @Param("petId") pet: string) {
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      false,
+      vaccines,
+    );
+  }
+  @Post("vaccinations")
+  add(@Req() req: Request, @Param("petId") pet: string, @Body() body: unknown) {
+    const input = parse(schema.vaccineCreate, body);
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      true,
+      (ctx) => saveVaccine(ctx, input.id, input),
+    );
+  }
+  @Patch("vaccinations/:id")
+  edit(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+    @Body() body: unknown,
+  ) {
+    const input = parse(schema.vaccineEdit, body);
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      true,
+      (ctx) => saveVaccine(ctx, parse(petId, id), input),
+    );
+  }
+  @Delete("vaccinations/:id")
+  @HttpCode(204)
+  remove(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+  ) {
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      true,
+      (ctx) => deleteVaccine(ctx, parse(petId, id)),
+    );
+  }
+  @Put("vaccinations/:id/photo")
+  upload(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+  ) {
+    if (!Buffer.isBuffer(req.body))
+      throw new ApiError(415, "AVATAR_MEDIA_TYPE");
+    return this.images.replace(
+      requireSessionToken(req),
+      parse(petId, pet),
+      req.body,
+      req.headers["content-type"]?.split(";")[0]?.toLowerCase() ?? "",
+      parse(petId, id),
+    );
+  }
+  @Get("vaccinations/:id/photo")
+  @Redirect()
+  async photo(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+    @Query() query: unknown,
+  ) {
+    const url = await this.images.link(
+      requireSessionToken(req),
+      parse(petId, pet),
+      parse(avatarQuery, query).size ?? "full",
+      parse(petId, id),
+    );
+    return { url, statusCode: 302 };
+  }
+  @Delete("vaccinations/:id/photo")
+  @HttpCode(204)
+  clear(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Param("id") id: string,
+  ) {
+    return this.images.clear(
+      requireSessionToken(req),
+      parse(petId, pet),
+      parse(petId, id),
+    );
+  }
+}

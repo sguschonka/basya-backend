@@ -32,7 +32,7 @@ import {
 
 import { previewLimit, todayDto, todayHorizon } from "./today.js";
 
-const activeLimit = 32;
+export const activeLimit = 32;
 const notFound = () => new ApiError(404, "CARE_NOT_FOUND");
 const conflict = () => new ApiError(409, "CARE_VERSION_CONFLICT");
 
@@ -141,7 +141,11 @@ export class CareService {
       await requirePet(tx, owner.id, petId, true);
       const prior = await repository.lockSchedule(tx, owner.id, petId, id);
       if (!prior) throw notFound();
-      if (prior.version !== input.expectedVersion || prior.cancelled_at)
+      if (
+        prior.managed ||
+        prior.version !== input.expectedVersion ||
+        prior.cancelled_at
+      )
         throw conflict();
       const sameOnceTiming =
         input.recurrence.kind === "once" &&
@@ -186,6 +190,7 @@ export class CareService {
       await requirePet(tx, owner.id, petId, true);
       const row = await repository.lockSchedule(tx, owner.id, petId, id);
       if (!row) throw notFound();
+      if (row.managed) throw conflict();
       if (row.cancelled_at && row.version === expectedVersion + 1)
         return scheduleDto(row);
       if (row.version !== expectedVersion || row.cancelled_at) throw conflict();

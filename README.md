@@ -311,3 +311,15 @@ GET /api/v1/pets/:id/overview. It returns pet (including nullable breed
 and sex), avatarVersion (UUID or null) and latestWeight (id, weightGrams,
 measuredAt or null for the entire object). Refresh after changes to the pet,
 avatar or weights. Use avatarVersion in client cache keys, never as a public URL.
+
+### Vaccination records (008)
+
+Under /api/v1/pets/:petId/vaccinations use GET for history and POST with
+a client UUID id, name, timeZone, givenOn (local date or null), and next
+(null or an object with date and HH:MM time). Provide at least one of
+givenOn and next. A future appointment is not a recorded vaccination.
+PATCH /:id requires expectedVersion. Clear next to remove a planned
+reminder on a historical record, or DELETE /:id to remove the record.
+Only this module manages the associated care schedule. Completed
+occurrences keep their history. PUT, GET and DELETE /:id/photo use the
+same private image contract and cleanup process as pet avatars.

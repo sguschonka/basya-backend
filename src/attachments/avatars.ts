@@ -16,20 +16,28 @@ export class Avatars {
     private readonly auth: AuthService,
     private readonly store?: AvatarStore,
   ) {}
-  private current(token: string, id: string) {
+  private current(token: string, id: string, vaccine?: string) {
     return this.auth.asOwner(token, async (tx, owner) => {
       const row = (
         await tx.query<{ avatar_version: string | null }>(
-          "SELECT avatar_version FROM pets WHERE owner_id=$1 AND id=$2",
-          [owner.id, id],
+          vaccine
+            ? "SELECT avatar_version FROM vaccinations WHERE owner_id=$1 AND pet_id=$2 AND id=$3"
+            : "SELECT avatar_version FROM pets WHERE owner_id=$1 AND id=$2",
+          vaccine ? [owner.id, id, vaccine] : [owner.id, id],
         )
       ).rows[0];
       if (!row) throw missing();
       return row.avatar_version;
     });
   }
-  async replace(token: string, id: string, body: Buffer, mime: string) {
-    await this.current(token, id);
+  async replace(
+    token: string,
+    id: string,
+    body: Buffer,
+    mime: string,
+    vaccine?: string,
+  ) {
+    await this.current(token, id, vaccine);
     if (!this.store) throw unavailable();
     const output = await renderAvatar(body, mime);
     const version = randomUUID();
@@ -53,15 +61,17 @@ export class Avatars {
       );
       if (!claimed.rowCount) throw unavailable();
       const changed = await tx.query(
-        "UPDATE pets SET avatar_version=$3,updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2",
-        [owner.id, id, version],
+        vaccine
+          ? "UPDATE vaccinations SET avatar_version=$3 WHERE owner_id=$1 AND pet_id=$2 AND id=$4"
+          : "UPDATE pets SET avatar_version=$3,updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2",
+        vaccine ? [owner.id, id, version, vaccine] : [owner.id, id, version],
       );
       if (!changed.rowCount) throw missing();
       return { avatarVersion: version };
     });
   }
-  async link(token: string, id: string, size: Size) {
-    const version = await this.current(token, id);
+  async link(token: string, id: string, size: Size, vaccine?: string) {
+    const version = await this.current(token, id, vaccine);
     if (!version) throw new ApiError(404, "AVATAR_NOT_FOUND");
     if (!this.store) throw unavailable();
     try {
@@ -70,11 +80,13 @@ export class Avatars {
       throw unavailable();
     }
   }
-  clear(token: string, id: string) {
+  clear(token: string, id: string, vaccine?: string) {
     return this.auth.asOwner(token, async (tx, owner) => {
       const changed = await tx.query(
-        "UPDATE pets SET avatar_version=NULL,updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2",
-        [owner.id, id],
+        vaccine
+          ? "UPDATE vaccinations SET avatar_version=NULL WHERE owner_id=$1 AND pet_id=$2 AND id=$3"
+          : "UPDATE pets SET avatar_version=NULL,updated_at=clock_timestamp() WHERE owner_id=$1 AND id=$2",
+        vaccine ? [owner.id, id, vaccine] : [owner.id, id],
       );
       if (!changed.rowCount) throw missing();
     });

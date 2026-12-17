@@ -18,3 +18,4 @@ GRANT UPDATE (version,endpoint,p256dh,auth_secret,session_hash,enabled_at,
 GRANT SELECT, INSERT ON care_occurrence_actions TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON pet_weights TO :"runtime_role";
 GRANT SELECT, INSERT, UPDATE, DELETE ON avatar_cleanup TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON vaccinations TO :"runtime_role";

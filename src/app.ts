@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import { HealthScope } from "./health/scope.js";
+import { HealthController } from "./health/controller.js";
 import { AvatarController } from "./attachments/controller.js";
 import { Avatars } from "./attachments/avatars.js";
 import type { AvatarStore } from "./attachments/storage.js";
@@ -51,12 +53,18 @@ export async function createApp(options: AppOptions) {
         AccountController,
         PetsController,
         AvatarController,
+        HealthController,
         WeightsController,
         CareController,
         CareTemplatesController,
         PushController,
       ],
       providers: [
+        {
+          provide: HealthScope,
+          useFactory: () =>
+            new HealthScope(auth, options.careClock ?? careClock),
+        },
         {
           provide: Avatars,
           useFactory: () => new Avatars(auth, options.avatarStore),
@@ -117,7 +125,7 @@ export async function createApp(options: AppOptions) {
       inflate: false,
       type: (req) =>
         req.method === "PUT" &&
-        /^\/api\/v1\/pets\/[^/]+\/avatar\/?$/u.test(
+        /^\/api\/v1\/pets\/[^/]+\/(?:avatar|vaccinations\/[^/]+\/photo)\/?$/u.test(
           (req.url ?? "").split("?")[0] ?? "",
         ) &&
         /^image\/(jpeg|png|webp)(;|$)/iu.test(
