@@ -1,4 +1,6 @@
 import "reflect-metadata";
+import { WeightsController } from "./measurements/controller.js";
+import { WeightsService } from "./measurements/service.js";
 import { Module } from "@nestjs/common";
 import { NestFactory } from "@nestjs/core";
 import {
@@ -34,17 +36,24 @@ export async function createApp(options: AppOptions) {
     await database.pool.query("SELECT id FROM care_schedules LIMIT 0");
     await database.pool.query("SELECT id FROM care_occurrences LIMIT 0");
     await database.pool.query("SELECT id FROM care_push_subscriptions LIMIT 0");
+    await database.pool.query("SELECT id FROM pet_weights LIMIT 0");
     const auth = new AuthService(database, options);
     @Module({
       controllers: [
         SystemController,
         AccountController,
         PetsController,
+        WeightsController,
         CareController,
         CareTemplatesController,
         PushController,
       ],
       providers: [
+        {
+          provide: WeightsService,
+          useFactory: () =>
+            new WeightsService(auth, options.careClock ?? careClock),
+        },
         { provide: Database, useValue: database },
         { provide: AuthService, useValue: auth },
         {

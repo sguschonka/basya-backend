@@ -1,3 +1,4 @@
+import { zoneExists } from "../database/time-zone.js";
 import type { PoolClient } from "pg";
 import type { AuthService } from "../auth/auth.js";
 import { ApiError, invalidInput } from "../http/error.js";
@@ -46,7 +47,7 @@ async function requirePet(
 }
 
 async function checkZone(tx: PoolClient, zone: string) {
-  if (!(await repository.zoneExists(tx, zone))) throw invalidInput();
+  if (!(await zoneExists(tx, zone))) throw invalidInput();
 }
 
 function visibleOccurrence(row: repository.OccurrenceRow, now: Date) {
@@ -60,6 +61,7 @@ function isSame(row: repository.ScheduleRow, input: CareScheduleInput) {
     !row.cancelled_at &&
     row.title === input.title &&
     row.kind === input.kind &&
+    (row.measurement ?? undefined) === input.measurement &&
     row.time_zone === input.timeZone &&
     row.starts_on === input.startsOn &&
     row.ends_on === (input.endsOn ?? null) &&

@@ -51,6 +51,7 @@ const recurrence = z.discriminatedUnion("kind", [
 const scheduleFields = {
   title,
   kind,
+  measurement: z.literal("weight").optional(),
   timeZone,
   startsOn: localDate,
   endsOn: localDate.nullable().optional(),
@@ -58,14 +59,17 @@ const scheduleFields = {
   remind: z.boolean().default(false),
 };
 const datesMatch = (schedule: {
+  kind: string;
+  measurement?: string;
   startsOn: string;
   endsOn?: string | null;
   recurrence: { kind: string };
 }) =>
-  schedule.endsOn == null ||
-  (schedule.endsOn >= schedule.startsOn &&
-    (schedule.recurrence.kind !== "once" ||
-      schedule.endsOn === schedule.startsOn));
+  (!schedule.measurement || schedule.kind === "care") &&
+  (schedule.endsOn == null ||
+    (schedule.endsOn >= schedule.startsOn &&
+      (schedule.recurrence.kind !== "once" ||
+        schedule.endsOn === schedule.startsOn)));
 const outcome = z.enum(["done", "skipped"]);
 const occurrenceStatus = z.enum(["pending", "done", "skipped"]);
 const revision = z.number().int().min(0).max(2147483647);
@@ -139,6 +143,7 @@ const schedule = z.strictObject({
   version,
   title,
   kind,
+  measurement: z.literal("weight").optional(),
   timeZone,
   startsOn: localDate,
   endsOn: localDate.nullable(),
@@ -152,6 +157,7 @@ const occurrence = z.strictObject({
   scheduleVersion: version,
   title,
   kind,
+  measurement: z.literal("weight").optional(),
   timeZone,
   localDate,
   localTime: wallTime,

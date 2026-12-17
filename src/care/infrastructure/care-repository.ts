@@ -10,6 +10,7 @@ import type { ScheduleKey } from "../materialize.js";
 export interface ScheduleRow extends ScheduleKey {
   version: number;
   title: string;
+  measurement: "weight" | null;
   kind: CareSchedule["kind"];
   time_zone: string;
   starts_on: string;
@@ -25,6 +26,7 @@ export interface OccurrenceRow {
   schedule_id: string;
   schedule_version: number;
   title: string;
+  measurement: "weight" | null;
   kind: CareOccurrence["kind"];
   time_zone: string;
   local_on: string;
@@ -39,11 +41,11 @@ export interface OccurrenceRow {
   action_revision: number;
   manually_rescheduled: boolean;
 }
-const scheduleFields = `owner_id,pet_id,id,version,title,kind,time_zone,
+const scheduleFields = `owner_id,pet_id,id,version,title,kind,measurement,time_zone,
   to_char(starts_on,'YYYY-MM-DD') AS starts_on,to_char(ends_on,'YYYY-MM-DD') AS ends_on,
   frequency,ARRAY(SELECT left(t::text,5) FROM unnest(local_times) AS t) AS times,
   weekdays,remind,cancelled_at`;
-const occurrenceFields = `id,schedule_id,schedule_version,title,kind,time_zone,
+const occurrenceFields = `id,schedule_id,schedule_version,title,kind,measurement,time_zone,
   to_char(CASE WHEN manually_rescheduled THEN (scheduled_at AT TIME ZONE time_zone)::date ELSE local_on END,'YYYY-MM-DD') AS local_on,
   CASE WHEN manually_rescheduled THEN to_char(scheduled_at AT TIME ZONE time_zone,'HH24:MI') ELSE left(local_time::text,5) END AS local_time,
   scheduled_at,status,marked_at,reminder_state,reminder_at,reminder_until,reminder_attempt,action_revision,manually_rescheduled`;
@@ -75,13 +77,6 @@ export async function lockPet(
   );
   return Boolean(found.rowCount);
 }
-export async function zoneExists(tx: PoolClient, zone: string) {
-  const available = await tx.query(
-    "SELECT 1 FROM pg_timezone_names WHERE name=$1",
-    [zone],
-  );
-  return Boolean(available.rowCount);
-}
 export async function lockSchedule(
   tx: PoolClient,
   ownerId: string,
@@ -108,6 +103,7 @@ function scheduleParams(body: CareScheduleBody) {
     body.recurrence.times,
     body.recurrence.kind === "weekly" ? body.recurrence.weekdays : [],
     body.remind,
+    body.measurement ?? null,
   ];
 }
 
@@ -160,8 +156,8 @@ export async function insertSchedule(
   body: CareScheduleBody,
 ) {
   const result = await tx.query<ScheduleRow>(
-    `INSERT INTO care_schedules (owner_id,pet_id,id,title,kind,time_zone,starts_on,ends_on,frequency,local_times,weekdays,remind)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING ` +
+    `INSERT INTO care_schedules (owner_id,pet_id,id,title,kind,measurement,time_zone,starts_on,ends_on,frequency,local_times,weekdays,remind)
+         VALUES ($1,$2,$3,$4,$5,$13,$6,$7,$8,$9,$10,$11,$12) RETURNING ` +
       scheduleFields,
     [ownerId, petId, id, ...scheduleParams(body)],
   );
@@ -177,7 +173,7 @@ export async function updateSchedule(
 ) {
   const edited = await tx.query<ScheduleRow>(
     `UPDATE care_schedules SET title=$4,kind=$5,time_zone=$6,starts_on=$7,ends_on=$8,frequency=$9,
-         local_times=$10,weekdays=$11,remind=$12,covered_until=NULL,version=version+1
+         local_times=$10,weekdays=$11,remind=$12,measurement=$13,covered_until=NULL,version=version+1
          WHERE owner_id=$1 AND pet_id=$2 AND id=$3 RETURNING ` + scheduleFields,
     [ownerId, petId, id, ...scheduleParams(body)],
   );

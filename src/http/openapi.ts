@@ -12,6 +12,12 @@ import {
 import { careTemplateList } from "../care/templates/catalog.js";
 import { pushReference, pushRequests } from "../push/contracts.js";
 
+import * as weights from "../measurements/contracts.js";
+const weightRoute = {
+  protected: true,
+  pathIds: ["petId"],
+  errors: [400, 401, 404],
+};
 const errorResponse = z.strictObject({ code: z.string() });
 const healthResponse = z.strictObject({ status: z.literal("ok") });
 
@@ -118,6 +124,45 @@ export const openapi = {
     },
   },
   paths: {
+    "/pets/{petId}/weights": {
+      get: operation({
+        ...weightRoute,
+        summary: "Weight history, newest first",
+        query: weights.historyQuery.shape,
+        output: weights.weightHistory,
+      }),
+      post: operation({
+        ...weightRoute,
+        summary: "Record grams at an instant",
+        status: 201,
+        errors: [...weightRoute.errors, 409],
+        body: weights.createWeight,
+        output: weights.weight,
+      }),
+    },
+    "/pets/{petId}/weights/{id}": {
+      patch: operation({
+        ...weightRoute,
+        pathIds: ["petId", "id"],
+        summary: "Edit a weight",
+        body: weights.patchWeight,
+        output: weights.weight,
+      }),
+      delete: operation({
+        ...weightRoute,
+        pathIds: ["petId", "id"],
+        summary: "Delete a weight",
+        status: 204,
+      }),
+    },
+    "/pets/{petId}/weights/summary": {
+      get: operation({
+        ...weightRoute,
+        summary: "Latest weight and ascending chart",
+        query: weights.summaryQuery.shape,
+        output: weights.weightSummary,
+      }),
+    },
     "/health": {
       get: operation({
         summary: "API process health",

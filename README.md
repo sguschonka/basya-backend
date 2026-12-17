@@ -240,3 +240,39 @@ as after without changing filters. Keep the 62-day range and 56-day
 lookahead limits. Refresh at local midnight and on pet or zone change.
 Read birthDate from the pet, omit age for null. Until display names are
 available, greet without using the account email.
+
+### Weight tracking (migration 005)
+
+Apply migrations and refresh database/runtime-grants.sql before starting
+the API. All routes below require a session and are scoped to one owned pet
+under /api/v1/pets/:petId/weights.
+
+- POST accepts a client UUID, positive integer grams, an ISO instant with
+  offset (at most millisecond precision, no future dates) and an optional
+  nullable comment of up to 1000 characters. For example:
+
+  ```json
+  {
+    "id": "da7a9a62-e20b-4683-961a-362ccece856f",
+    "weightGrams": 1800,
+    "measuredAt": "2026-12-17T09:00:00+03:00"
+  }
+  ```
+
+  A retry matching the stored values returns the same record (201).
+  A different payload for an existing ID returns 409. PATCH /:id accepts
+  a nonempty subset of weightGrams, measuredAt and comment. DELETE /:id
+  removes the measurement (204). An inaccessible pet or record returns 404.
+
+- GET returns up to 50 items, most recent first, breaking ties by descending
+  UUID. Pass nextCursor as after on the same pet until nextCursor is null.
+- GET /summary?period=month&timeZone=Europe%2FMinsk returns latest across
+  all dates, points in ascending order, from, to, period, timeZone and
+  changeGrams. The window includes both local dates from one week, month,
+  quarter or year ago through today (week includes both today and the same
+  weekday seven days ago). Change is last minus first within the window,
+  null for fewer than two points. An empty history has latest null and
+  points []. After any write refresh both history and summary.
+- A care schedule of kind care may carry measurement "weight". Each
+  occurrence retains the marker at generation time. Unmarked objects
+  omit the property. Recording weight does not complete an occurrence.

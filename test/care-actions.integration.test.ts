@@ -1,3 +1,8 @@
+import {
+  weight,
+  weightSummary,
+  weightHistory,
+} from "../src/measurements/contracts.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, beforeEach, test } from "node:test";
@@ -1104,4 +1109,120 @@ void test("dashboard preview falls back to the full local day without mixing pet
   assert.equal(tomorrow.localDate, "2027-03-28");
   assert.equal(tomorrow.progress.total, 9);
   assert.equal(tomorrow.overdue.hasMore, true);
+});
+
+void test("weight summary follows local dates, independent care marks and owner isolation", async () => {
+  now = new Date("2026-12-17T06:41:00Z");
+  const a = await owner("weight-a"),
+    b = await owner("weight-b");
+  const path = "/pets/" + a.id + "/weights";
+  const summary = async (period = "month") =>
+    weightSummary.parse(
+      (
+        await call(
+          "GET",
+          path + "/summary?period=" + period + "&timeZone=Europe%2FMinsk",
+          a.token,
+        )
+      ).body,
+    );
+  assert.deepEqual(await summary(), {
+    from: "2026-11-17",
+    to: "2026-12-17",
+    period: "month",
+    timeZone: "Europe/Minsk",
+    points: [],
+    latest: null,
+    changeGrams: null,
+  });
+  const task = await schedule(a, {
+    startsOn: "2026-12-17",
+    endsOn: null,
+    measurement: "weight",
+    timeZone: "Europe/Minsk",
+    recurrence: { kind: "once", times: ["10:00"] },
+  });
+  const last = {
+    id: randomUUID(),
+    weightGrams: 1800,
+    measuredAt: "2026-12-17T09:00:00+03:00",
+    comment: "test",
+  };
+  const post = (data: unknown) => call("POST", path, a.token, data);
+  const saved = await post(last);
+  assert.equal(saved.status, 201);
+  assert.deepEqual(await post(last), saved);
+  assert.equal((await post({ ...last, weightGrams: 1790 })).status, 409);
+  assert.equal((await summary()).changeGrams, null);
+  for (const bad of [
+    { weightGrams: 0 },
+    { weightGrams: 1.5 },
+    { measuredAt: "2027-01-01T00:00:00Z" },
+  ]) {
+    assert.equal((await post({ ...last, ...bad })).status, 400);
+  }
+  for (const [stamp, grams] of [
+    ["2026-11-16T20:59:59Z", 1200],
+    ["2026-11-16T21:00:00Z", 1320],
+  ] as const) {
+    assert.equal(
+      (await post({ id: randomUUID(), weightGrams: grams, measuredAt: stamp }))
+        .status,
+      201,
+    );
+  }
+  const view = await summary();
+  assert.equal(view.latest?.id, last.id);
+  assert.equal(view.changeGrams, 480);
+  assert.deepEqual(
+    view.points.map((p) => p.weightGrams),
+    [1320, 1800],
+  );
+  assert.equal((await summary("week")).points.length, 1);
+  assert.equal((await summary("quarter")).points.length, 3);
+  assert.equal((await summary("year")).points.length, 3);
+  const occ = (await items(a, "2026-12-17", "2026-12-17", "Europe/Minsk"))[0]!;
+  assert.equal(occ.scheduleId, task.id);
+  assert.equal(occ.measurement, "weight");
+  assert.equal(occ.status, "pending");
+  assert.equal((await call("GET", path, b.token)).status, 404);
+  assert.equal((await call("POST", path, b.token, last)).status, 404);
+  const url = path + "/" + last.id;
+  assert.equal(
+    (await call("PATCH", url, b.token, { weightGrams: 2 })).status,
+    404,
+  );
+  assert.equal((await call("DELETE", url, b.token)).status, 404);
+  const updated = weight.parse(
+    (await call("PATCH", url, a.token, { comment: null, weightGrams: 1810 }))
+      .body,
+  );
+  assert.equal(updated.comment, null);
+  assert.equal((await summary()).changeGrams, 490);
+  assert.equal((await call("DELETE", url, a.token)).status, 204);
+  assert.equal((await summary()).latest?.weightGrams, 1320);
+});
+void test("weight history cursor orders equal timestamps and survives a deleted boundary", async () => {
+  const a = await owner("weight-pages");
+  const path = "/pets/" + a.id + "/weights";
+  await pool.query(
+    "INSERT INTO pet_weights(owner_id,pet_id,id,weight_grams,measured_at) SELECT $1,$2,gen_random_uuid(),1000,'2026-01-01' FROM generate_series(1,51)",
+    [a.accountId, a.id],
+  );
+  const page = weightHistory.parse((await call("GET", path, a.token)).body);
+  assert.equal(page.items.length, 50);
+  assert(page.nextCursor);
+  const ids = page.items.map((i) => i.id);
+  assert.equal(
+    (await call("DELETE", path + "/" + ids.at(-1), a.token)).status,
+    204,
+  );
+  const next = weightHistory.parse(
+    (await call("GET", path + "?after=" + page.nextCursor, a.token)).body,
+  );
+  assert.equal(next.nextCursor, null);
+  assert.equal(next.items.length, 1);
+  ids.push(next.items[0]!.id);
+  assert.deepEqual(ids, [...new Set(ids)].sort().reverse());
+  assert.equal((await call("GET", path + "?after=bad", a.token)).status, 400);
 });

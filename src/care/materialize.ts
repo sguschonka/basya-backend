@@ -36,9 +36,9 @@ export async function extendSchedule(
       WHERE w.frequency <> 'weekly' OR extract(isodow FROM w.first_day+days.n)=ANY(w.weekdays)
     ), materialized AS (
       INSERT INTO care_occurrences
-        (owner_id,pet_id,schedule_id,schedule_version,title,kind,time_zone,local_on,local_time,
+        (owner_id,pet_id,schedule_id,schedule_version,title,kind,measurement,time_zone,local_on,local_time,
          scheduled_at,reminder_state,reminder_at,reminder_until)
-      SELECT owner_id,pet_id,id,version,title,kind,time_zone,local_on,clock_time,instant,
+      SELECT owner_id,pet_id,id,version,title,kind,measurement,time_zone,local_on,clock_time,instant,
              CASE WHEN remind THEN 'pending' END,
              CASE WHEN remind THEN instant END,
              CASE WHEN remind THEN least(instant+interval '30 minutes',

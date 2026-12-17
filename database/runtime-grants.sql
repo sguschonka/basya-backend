@@ -16,3 +16,4 @@ GRANT UPDATE (version,endpoint,p256dh,auth_secret,session_hash,enabled_at,
   endpoint_expires_at,revoked_at) ON care_push_subscriptions TO :"runtime_role";
 
 GRANT SELECT, INSERT ON care_occurrence_actions TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON pet_weights TO :"runtime_role";
