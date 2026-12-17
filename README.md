@@ -227,3 +227,16 @@ snapshot the database and stop earlier API/worker versions rather than running
 mixed binaries for enabled actions. There is no supported destructive down once
 the action journal contains history. This task does not migrate live data or
 enable any external notifications.
+
+### Mobile dashboard and calendar
+
+Use GET /api/v1/pets/:petId/care/today?timeZone=Europe%2FMinsk for
+localDate and progress (total, done, skipped, pending). Each preview
+(today, overdue, upcoming) has at most eight items. A pending task from
+earlier today may be in overdue. For a complete list including such tasks
+use GET /api/v1/pets/:petId/care/occurrences?from=2026-12-17&to=2026-12-17&timeZone=Europe%2FMinsk&details=actions.
+Use the same endpoint for the visible calendar grid and follow nextCursor
+as after without changing filters. Keep the 62-day range and 56-day
+lookahead limits. Refresh at local midnight and on pet or zone change.
+Read birthDate from the pet, omit age for null. Until display names are
+available, greet without using the account email.

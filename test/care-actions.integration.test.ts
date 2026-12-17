@@ -1064,3 +1064,44 @@ void test("recurring to once cannot leave an extra moved pending instance, but t
     ["record-outcome", "reschedule"],
   );
 });
+
+void test("dashboard preview falls back to the full local day without mixing pets", async () => {
+  const a = await owner("dashboard-nine");
+  const sibling = randomUUID();
+  assert.equal(
+    (
+      await call("POST", "/pets", a.token, {
+        id: sibling,
+        name: "Sibling",
+        species: "cat",
+      })
+    ).status,
+    201,
+  );
+  const b = { ...a, id: sibling, path: "/pets/" + sibling + "/care" };
+  await schedule(b);
+  await schedule(a, {
+    recurrence: {
+      kind: "daily",
+      times: Array.from({ length: 8 }, (_, n) => String(n + 10) + ":00"),
+    },
+  });
+  await schedule(a, { recurrence: { kind: "daily", times: ["23:30"] } });
+  const read = async () =>
+    careResponses.today.parse(
+      (await call("GET", a.path + "/today?timeZone=Europe%2FBerlin", a.token))
+        .body,
+    );
+  const preview = await read();
+  const day = await items(a);
+  assert.equal(day.length, 9);
+  assert.equal(preview.progress.total, day.length);
+  assert.equal(preview.today.hasMore, true);
+  assert.deepEqual(preview.today.items, day.slice(0, 8));
+  assert.equal((await items(b)).length, 2);
+  now = new Date("2027-03-27T23:01:00Z");
+  const tomorrow = await read();
+  assert.equal(tomorrow.localDate, "2027-03-28");
+  assert.equal(tomorrow.progress.total, 9);
+  assert.equal(tomorrow.overdue.hasMore, true);
+});
