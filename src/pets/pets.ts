@@ -35,6 +35,17 @@ export class PetsService {
     );
   }
 
+  overview(token: string, id: string) {
+    return this.auth.asOwner(token, async (tx, owner) => {
+      const row = await repository.overview(tx, owner.id, id);
+      if (!row) throw notFound();
+      return {
+        pet: { ...dto(row), breed: row.breed, sex: row.sex },
+        avatarVersion: row.avatar_version,
+        latestWeight: row.latest_weight,
+      };
+    });
+  }
   create(token: string, body: CreatePet) {
     return this.auth.asOwner(token, async (tx, owner) => {
       const inserted = await repository.insertPet(tx, owner.id, body);
@@ -43,7 +54,9 @@ export class PetsService {
       if (
         row.name !== body.name ||
         row.species !== body.species ||
-        row.birth_date !== (body.birthDate ?? null)
+        row.birth_date !== (body.birthDate ?? null) ||
+        (body.breed !== undefined && body.breed !== row.breed) ||
+        (body.sex !== undefined && body.sex !== row.sex)
       ) {
         throw new ApiError(409, "PET_CREATE_CONFLICT");
       }

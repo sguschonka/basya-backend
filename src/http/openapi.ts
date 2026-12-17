@@ -426,6 +426,15 @@ export const openapi = {
         errors: [401, 404, 409],
       }),
     },
+    "/pets/{id}/overview": {
+      get: operation({
+        summary: "Pet profile, private avatar version and latest weight",
+        protected: true,
+        id: true,
+        output: petResponses.overview,
+        errors: [400, 401, 404],
+      }),
+    },
     "/pets/{id}": {
       get: operation({
         summary: "Read your own pet",

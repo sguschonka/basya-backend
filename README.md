@@ -301,3 +301,13 @@ a bucket, uploads and signing return 503. All routes require the owner's token.
   cleanup and writes, restore referenced pairs and database to the same point,
   verify both sizes via an owner session, then resume workers. If bucket
   versioning is enabled configure expiry for non-current objects as well.
+
+### Profile overview (migration 007)
+
+POST /api/v1/pets and PATCH /api/v1/pets/:id accept optional breed
+(1–100 characters) and sex (male or female). Send null to clear a field.
+Existing responses keep their original shape. Read the extended profile via
+GET /api/v1/pets/:id/overview. It returns pet (including nullable breed
+and sex), avatarVersion (UUID or null) and latestWeight (id, weightGrams,
+measuredAt or null for the entire object). Refresh after changes to the pet,
+avatar or weights. Use avatarVersion in client cache keys, never as a public URL.

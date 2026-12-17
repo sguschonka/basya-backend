@@ -33,6 +33,10 @@ export class PetsController {
     );
   }
 
+  @Get(":id/overview")
+  overview(@Req() request: Request, @Param("id") id: unknown) {
+    return this.pets.overview(requireSessionToken(request), parse(petId, id));
+  }
   @Get(":id")
   get(@Req() request: Request, @Param("id") id: unknown) {
     return this.pets.get(requireSessionToken(request), parse(petId, id));

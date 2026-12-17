@@ -41,6 +41,9 @@ export async function createApp(options: AppOptions) {
     await database.pool.query("SELECT id FROM care_occurrences LIMIT 0");
     await database.pool.query("SELECT id FROM care_push_subscriptions LIMIT 0");
     await database.pool.query("SELECT id FROM pet_weights LIMIT 0");
+    await database.pool.query(
+      "SELECT avatar_version,breed,sex FROM pets LIMIT 0",
+    );
     const auth = new AuthService(database, options);
     @Module({
       controllers: [
