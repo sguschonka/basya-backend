@@ -64,3 +64,29 @@ export const treatment = z.strictObject({
   nextIntakeAt: z.iso.datetime().nullable(),
   overdueCount: z.number().int().nonnegative(),
 });
+
+export const summaryQuery = z.strictObject(careTodayQueryFields);
+const weightPoint = z.strictObject({
+  id: z.uuid(),
+  weightGrams: z.number().int().positive(),
+  measuredAt: z.iso.datetime(),
+});
+export const summary = z.strictObject({
+  nextVaccination: z
+    .strictObject({ id: z.uuid(), name: label, date: localDate })
+    .nullable(),
+  activeTreatments: z.array(
+    treatment.pick({
+      id: true,
+      name: true,
+      currentDay: true,
+      totalDays: true,
+      nextIntakeAt: true,
+      overdueCount: true,
+    }),
+  ),
+  weight: z.strictObject({
+    latest: weightPoint.nullable(),
+    points: z.array(weightPoint).max(7),
+  }),
+});

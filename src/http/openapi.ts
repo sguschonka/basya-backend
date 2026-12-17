@@ -167,6 +167,14 @@ export const openapi = {
     },
   },
   paths: {
+    "/pets/{petId}/health/summary": {
+      get: operation({
+        ...petRoute,
+        summary: "Next vaccination, active courses and monthly weight chart",
+        query: health.summaryQuery.shape,
+        output: health.summary,
+      }),
+    },
     "/pets/{petId}/treatments": {
       get: operation({
         ...petRoute,

@@ -1,3 +1,4 @@
+import { healthSummary } from "./summary.js";
 import { courses, course, createCourse, stopCourse } from "./treatments.js";
 import {
   Controller,
@@ -172,6 +173,19 @@ export class HealthController {
       parse(petId, pet),
       true,
       (ctx) => stopCourse(ctx, parse(petId, id)),
+    );
+  }
+
+  @Get("health/summary")
+  summary(
+    @Req() req: Request,
+    @Param("petId") pet: string,
+    @Query() query: unknown,
+  ) {
+    const token = requireSessionToken(req);
+    const { timeZone } = parse(schema.summaryQuery, query);
+    return this.scope.run(token, parse(petId, pet), false, (ctx) =>
+      healthSummary(ctx, timeZone),
     );
   }
 }

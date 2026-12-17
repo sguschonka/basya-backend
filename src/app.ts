@@ -46,6 +46,9 @@ export async function createApp(options: AppOptions) {
     await database.pool.query(
       "SELECT avatar_version,breed,sex FROM pets LIMIT 0",
     );
+    await database.pool.query(
+      "SELECT v.id FROM vaccinations v,treatments t,treatment_medications m LIMIT 0",
+    );
     const auth = new AuthService(database, options);
     @Module({
       controllers: [

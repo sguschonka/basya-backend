@@ -164,3 +164,158 @@ void test("treatment progress, replay, overdue and stop preserve the shared jour
     ["done"],
   );
 });
+
+void test("health summary: Luna, parallel courses, far vaccination, month endpoints and empty owner", async (t) => {
+  const { call, register, pet } = await healthFixture(t);
+  const a = await register("health-a"),
+    b = await register("health-b");
+  const path = pet + "/health/summary?timeZone=Europe%2FMinsk";
+  const read = async (token: string) =>
+    schema.summary.parse(await (await call("GET", path, token)).json());
+  const empty = {
+    nextVaccination: null,
+    activeTreatments: [],
+    weight: { latest: null, points: [] },
+  };
+  assert.deepEqual(await read(a), empty);
+  assert.equal((await call("GET", path)).status, 401);
+  const v = {
+    id: randomUUID(),
+    name: "Synthetic",
+    givenOn: "2026-12-01",
+    timeZone,
+    next: { date: "2027-06-01", time: "12:00" },
+  };
+  assert.equal((await call("POST", pet + "/vaccinations", a, v)).status, 201);
+  assert.equal((await read(a)).nextVaccination?.date, "2027-06-01");
+  const vx = pet + "/vaccinations/" + v.id;
+  assert.equal(
+    (
+      await call("PATCH", vx, a, {
+        expectedVersion: 1,
+        next: { date: "2026-12-21", time: "09:00" },
+      })
+    ).status,
+    200,
+  );
+  const one = courseData(),
+    two = { ...courseData(), endsOn: null };
+  for (const input of [
+    one,
+    two,
+    { ...courseData(), startsOn: "2027-01-01", endsOn: null },
+  ]) {
+    assert.equal(
+      (await call("POST", pet + "/treatments", a, input)).status,
+      201,
+    );
+  }
+  for (let i = 0; i < 9; i++) {
+    assert.equal(
+      (
+        await call("POST", pet + "/weights", a, {
+          id: randomUUID(),
+          weightGrams: 1320 + 60 * i,
+          measuredAt: new Date(Date.UTC(2026, 11, 9 + i, 6)).toISOString(),
+        })
+      ).status,
+      201,
+    );
+  }
+  const view = await read(a);
+  assert.equal(view.nextVaccination?.date, "2026-12-21");
+  assert.equal(view.activeTreatments.length, 2);
+  const active = view.activeTreatments.find((x) => x.id === one.id);
+  assert.equal(active?.currentDay, 4);
+  assert.equal(active.totalDays, 10);
+  assert.equal(
+    view.activeTreatments.find((x) => x.id === two.id)?.totalDays,
+    null,
+  );
+  assert.equal(view.weight.points.length, 7);
+  assert.equal(view.weight.points[0]?.weightGrams, 1320);
+  assert.equal(view.weight.latest?.weightGrams, 1800);
+  assert.deepEqual(view.weight.points.at(-1), view.weight.latest);
+  assert.deepEqual(await read(b), empty);
+  assert.equal(
+    (await call("PATCH", vx, a, { expectedVersion: 2, next: null })).status,
+    200,
+  );
+  assert.equal(
+    (await call("POST", pet + "/treatments/" + one.id + "/stop", a)).status,
+    200,
+  );
+  const changed = await read(a);
+  assert.equal(changed.nextVaccination, null);
+  assert.deepEqual(
+    changed.activeTreatments.map((x) => x.id),
+    [two.id],
+  );
+});
+
+void test("course stop racing an intake commits a single consistent outcome", async (t) => {
+  const { call, register, pet, state } = await healthFixture(t);
+  const token = await register("course-race");
+  const input = courseData();
+  assert.equal(
+    (await call("POST", pet + "/treatments", token, input)).status,
+    201,
+  );
+  state.now = new Date("2026-12-17T07:01:00Z");
+  const day = async () =>
+    careResponses.calendar.parse(
+      await (
+        await call(
+          "GET",
+          pet +
+            "/care/occurrences?from=2026-12-17&to=2026-12-17&timeZone=Europe%2FMinsk",
+          token,
+        )
+      ).json(),
+    ).items;
+  const first = (await day())[0]!;
+  const [stop, mark] = await Promise.all([
+    call("POST", pet + "/treatments/" + input.id + "/stop", token),
+    call("PUT", pet + "/care/occurrences/" + first.id + "/outcome", token, {
+      status: "done",
+    }),
+  ]);
+  assert.equal(stop.status, 200);
+  assert([200, 404].includes(mark.status));
+  assert.deepEqual(
+    (await day()).map((x) => [x.id, x.status]),
+    mark.status === 200 ? [[first.id, "done"]] : [],
+  );
+});
+
+void test("health writes roll back all schedules on a late failure", async (t) => {
+  const { call, register, pet, admin } = await healthFixture(t);
+  const a = await register("health-rollback");
+  await admin.pool
+    .query(`CREATE FUNCTION fail_second_medication() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN RAISE EXCEPTION 'fixture failure'; END; $$;
+ CREATE TRIGGER fixture_abort BEFORE INSERT ON treatment_medications FOR EACH ROW WHEN (NEW.position=1) EXECUTE FUNCTION fail_second_medication()`);
+
+  const result = await call(
+    "POST",
+    pet + "/treatments",
+    a,
+    courseData(),
+  ).finally(async () => {
+    await admin.pool.query(
+      "DROP TRIGGER fixture_abort ON treatment_medications; DROP FUNCTION fail_second_medication()",
+    );
+  });
+  assert.equal(result.status, 500);
+  for (const table of [
+    "treatments",
+    "treatment_medications",
+    "care_schedules",
+    "care_occurrences",
+  ]) {
+    assert.equal(
+      (await admin.pool.query("SELECT 1 FROM " + table)).rowCount,
+      0,
+    );
+  }
+});

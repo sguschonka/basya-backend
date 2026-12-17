@@ -337,3 +337,28 @@ local currentDay/totalDays, nextIntakeAt and overdueCount. Confirm a dose
 only through the existing care occurrence outcome route. POST /:id/stop
 is idempotent and retires outstanding slots, preserving explicit outcomes.
 A retry of the original creation does not restart a stopped course.
+
+### Health dashboard (008 and 009)
+
+Apply both migrations, then refresh database/runtime-grants.sql.
+GET /api/v1/pets/:petId/health/summary?timeZone=Europe%2FMinsk returns:
+
+- nextVaccination (id, name, local date or null for the entire object),
+  from the stored reminder instant even beyond the calendar horizon.
+- activeTreatments (id, name, currentDay, totalDays, nextIntakeAt,
+  overdueCount). Planned, stopped and completed courses are omitted.
+  Days use the course time zone. nextIntakeAt is an absolute instant or
+  null when no upcoming intake is materialized. Keep care:extend running.
+- weight.latest (id, measuredAt, weightGrams or null) and weight.points
+  (up to seven samples from the selected local month window including
+  both endpoints). No dosage, file URL or weight comment is included.
+
+When the pet has no records, the response is:
+
+```json
+{
+  "nextVaccination": null,
+  "activeTreatments": [],
+  "weight": { "latest": null, "points": [] }
+}
+```
