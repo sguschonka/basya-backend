@@ -48,8 +48,10 @@ export async function listDueReminders(
   batchLimit: number,
 ): Promise<readonly ReminderCandidate[]> {
   const result = await tx.query<ReminderCandidate>(
-    "SELECT owner_id,pet_id,id FROM care_occurrences WHERE reminder_state='pending' AND status='pending' " +
-      "AND reminder_at<=$1 AND reminder_until>$1 AND reminder_attempt<$2 ORDER BY reminder_at,id LIMIT $3",
+    "SELECT owner_id,pet_id,id FROM care_occurrences o WHERE reminder_state='pending' AND status='pending' " +
+      "AND reminder_at<=$1 AND reminder_until>$1 AND reminder_attempt<$2 " +
+      "AND EXISTS (SELECT 1 FROM pets p WHERE (p.owner_id,p.id)=(o.owner_id,o.pet_id) AND p.archived_at IS NULL) " +
+      "ORDER BY reminder_at,id LIMIT $3",
     [now, attemptLimit, batchLimit],
   );
   return result.rows;

@@ -1,4 +1,5 @@
 import { zoneExists } from "../database/time-zone.js";
+import { requireOwnedPet } from "../pets/application/pet-scope.js";
 import type { PoolClient } from "pg";
 import type { AuthService } from "../auth/auth.js";
 import { ApiError, invalidInput } from "../http/error.js";
@@ -42,8 +43,7 @@ async function requirePet(
   petId: string,
   exclusive = false,
 ) {
-  if (!(await repository.lockPet(tx, ownerId, petId, exclusive)))
-    throw notFound();
+  return requireOwnedPet(tx, ownerId, petId, exclusive, "CARE_NOT_FOUND");
 }
 
 async function checkZone(tx: PoolClient, zone: string) {
@@ -214,7 +214,7 @@ export class CareService {
     const cursor = decodeCursor(query.after, scope);
     if (cursor === undefined) throw invalidInput();
     return this.auth.asOwner(token, async (tx, owner) => {
-      await requirePet(tx, owner.id, petId);
+      const pet = await requirePet(tx, owner.id, petId);
       await checkZone(tx, query.timeZone);
       const now = await this.clock(tx);
 
@@ -241,7 +241,10 @@ export class CareService {
         items: page.map((row) => {
           const item = visibleOccurrence(row, now);
           return query.details === "actions"
-            ? { ...item, action: actionView(row, now) }
+            ? {
+                ...item,
+                action: actionView(row, now, pet.archived_at !== null),
+              }
             : item;
         }),
         nextCursor:
@@ -254,7 +257,7 @@ export class CareService {
 
   outcome(token: string, petId: string, id: string, status: CareOutcome) {
     return this.auth.asOwner(token, async (tx, owner) => {
-      await requirePet(tx, owner.id, petId);
+      await requirePet(tx, owner.id, petId, true);
 
       const row = await repository.lockOccurrence(tx, owner.id, petId, id);
       if (!row || row.status === "cancelled") throw notFound();
@@ -278,7 +281,7 @@ export class CareService {
 
   today(token: string, petId: string, timeZone: string) {
     return this.auth.asOwner(token, async (tx, owner) => {
-      await requirePet(tx, owner.id, petId);
+      const pet = await requirePet(tx, owner.id, petId);
       await checkZone(tx, timeZone);
       const now = await this.clock(tx);
       const rows = await repository.readTodayRows(
@@ -289,6 +292,7 @@ export class CareService {
         timeZone,
         todayHorizon,
         previewLimit,
+        pet.archived_at !== null,
       );
       return todayDto(rows, now, timeZone);
     });

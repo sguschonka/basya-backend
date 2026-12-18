@@ -349,7 +349,15 @@ void test("owner-scoped writes and explicit skipped doses never become given or 
     (await calendar(a, "2027-03-27", "2027-03-29", "UTC")).items,
     [skipped.body],
   );
-  assert.equal((await call("DELETE", "/pets/" + a.petId, a.token)).status, 204);
+  assert.equal(
+    (
+      await call("DELETE", "/account", a.token, {
+        method: "password",
+        password,
+      })
+    ).status,
+    204,
+  );
   assert.equal(
     (
       await pool.query(

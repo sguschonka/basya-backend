@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { requireOwnedPet } from "../pets/application/pet-scope.js";
 import type { AuthService } from "../auth/auth.js";
 import type { Database } from "../database/database.js";
 import { ApiError } from "../application/api-error.js";
@@ -16,8 +17,9 @@ export class Avatars {
     private readonly auth: AuthService,
     private readonly store?: AvatarStore,
   ) {}
-  private current(token: string, id: string, vaccine?: string) {
+  private current(token: string, id: string, vaccine?: string, write = false) {
     return this.auth.asOwner(token, async (tx, owner) => {
+      if (write) await requireOwnedPet(tx, owner.id, id, true);
       const row = (
         await tx.query<{ avatar_version: string | null }>(
           vaccine
@@ -37,11 +39,12 @@ export class Avatars {
     mime: string,
     vaccine?: string,
   ) {
-    await this.current(token, id, vaccine);
+    await this.current(token, id, vaccine, true);
     if (!this.store) throw unavailable();
     const output = await renderAvatar(body, mime);
     const version = randomUUID();
-    await this.auth.asOwner(token, async (tx) => {
+    await this.auth.asOwner(token, async (tx, owner) => {
+      await requireOwnedPet(tx, owner.id, id, true);
       await tx.query("INSERT INTO avatar_cleanup(version) VALUES ($1)", [
         version,
       ]);
@@ -55,6 +58,7 @@ export class Avatars {
     // Recheck the live session after S3 I/O. Claim the staged pair and swap
     // the pointer atomically. Failed uploads remain eligible for cleanup.
     return this.auth.asOwner(token, async (tx, owner) => {
+      await requireOwnedPet(tx, owner.id, id, true);
       const claimed = await tx.query(
         "DELETE FROM avatar_cleanup WHERE version=$1 AND due_at>clock_timestamp()",
         [version],
@@ -82,6 +86,7 @@ export class Avatars {
   }
   clear(token: string, id: string, vaccine?: string) {
     return this.auth.asOwner(token, async (tx, owner) => {
+      await requireOwnedPet(tx, owner.id, id, true);
       const changed = await tx.query(
         vaccine
           ? "UPDATE vaccinations SET avatar_version=NULL WHERE owner_id=$1 AND pet_id=$2 AND id=$3"

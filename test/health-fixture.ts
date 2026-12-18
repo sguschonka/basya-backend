@@ -26,9 +26,14 @@ export async function healthFixture(t: TestContext) {
   const db = new Database(process.env.TEST_RUNTIME_DATABASE_URL ?? url);
   t.after(() => db.close());
   const objects = new Map<string, Buffer>();
-  const state = { broken: false, now: new Date("2026-12-17T06:41:00Z") };
+  const state: {
+    broken: boolean;
+    now: Date;
+    beforePut?: () => Promise<void>;
+  } = { broken: false, now: new Date("2026-12-17T06:41:00Z") };
   const store: AvatarStore = {
     async put(k, v) {
+      await state.beforePut?.();
       if (state.broken && k.endsWith("thumb.webp")) throw Error("offline");
       objects.set(k, v);
     },
@@ -66,6 +71,7 @@ export async function healthFixture(t: TestContext) {
       headers: { "Content-Type": mime, Authorization: "Bearer " + token },
       body: Buffer.isBuffer(body) ? new Uint8Array(body) : JSON.stringify(body),
       redirect: "manual",
+      signal: AbortSignal.timeout(8000),
     });
   async function register(label: string) {
     const res = await call("POST", "/auth/register", "", {

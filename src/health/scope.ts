@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
+import { requireOwnedPet } from "../pets/application/pet-scope.js";
 import type { AuthService } from "../auth/auth.js";
 import type { CareClock } from "../care/clock.js";
 import { activeLimit } from "../care/care.js";
@@ -13,6 +14,7 @@ export interface Context {
   tx: PoolClient;
   key: [string, string];
   now: Date;
+  archived: boolean;
 }
 export class HealthScope {
   constructor(
@@ -26,9 +28,13 @@ export class HealthScope {
     work: (ctx: Context) => Promise<T>,
   ) {
     return this.auth.asOwner(token, async (tx, owner) => {
-      if (!(await care.lockPet(tx, owner.id, pet, write)))
-        throw new ApiError(404, "PET_NOT_FOUND");
-      return work({ tx, key: [owner.id, pet], now: await this.clock(tx) });
+      const scope = await requireOwnedPet(tx, owner.id, pet, write);
+      return work({
+        tx,
+        key: [owner.id, pet],
+        now: await this.clock(tx),
+        archived: scope.archived_at !== null,
+      });
     });
   }
 }

@@ -8,12 +8,13 @@ import {
   Param,
   Patch,
   Post,
+  Query,
   Req,
 } from "@nestjs/common";
 import { Request } from "express";
 import { parse } from "../http/error.js";
 import { requireSessionToken } from "../http/session-token.js";
-import { petId, petRequests } from "./contracts.js";
+import { petId, petList, petRequests } from "./contracts.js";
 import { PetsService } from "./pets.js";
 
 @Controller("pets")
@@ -21,8 +22,11 @@ export class PetsController {
   constructor(@Inject(PetsService) private readonly pets: PetsService) {}
 
   @Get()
-  list(@Req() request: Request) {
-    return this.pets.list(requireSessionToken(request));
+  list(@Req() request: Request, @Query() query: unknown) {
+    return this.pets.list(
+      requireSessionToken(request),
+      parse(petList, query).status === "archived",
+    );
   }
 
   @Post()
@@ -57,7 +61,7 @@ export class PetsController {
 
   @Delete(":id")
   @HttpCode(204)
-  delete(@Req() request: Request, @Param("id") id: unknown) {
-    return this.pets.delete(requireSessionToken(request), parse(petId, id));
+  archive(@Req() request: Request, @Param("id") id: unknown) {
+    return this.pets.archive(requireSessionToken(request), parse(petId, id));
   }
 }

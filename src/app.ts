@@ -44,7 +44,7 @@ export async function createApp(options: AppOptions) {
     await database.pool.query("SELECT id FROM care_push_subscriptions LIMIT 0");
     await database.pool.query("SELECT id FROM pet_weights LIMIT 0");
     await database.pool.query(
-      "SELECT avatar_version,breed,sex FROM pets LIMIT 0",
+      "SELECT avatar_version,breed,sex,archived_at FROM pets LIMIT 0",
     );
     await database.pool.query(
       "SELECT v.id FROM vaccinations v,treatments t,treatment_medications m LIMIT 0",
@@ -90,7 +90,11 @@ export async function createApp(options: AppOptions) {
           useFactory: () =>
             new CareService(auth, options.careClock ?? careClock),
         },
-        { provide: PetsService, useFactory: () => new PetsService(auth) },
+        {
+          provide: PetsService,
+          useFactory: () =>
+            new PetsService(auth, options.careClock ?? careClock),
+        },
       ],
     })
     class AppModule {}

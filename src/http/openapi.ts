@@ -2,7 +2,12 @@ import * as health from "../health/contracts.js";
 import { avatarQuery } from "../attachments/controller.js";
 import { z } from "zod";
 import { authRequests, authResponses } from "../auth/contracts.js";
-import { petId, petRequests, petResponses } from "../pets/contracts.js";
+import {
+  petId,
+  petList,
+  petRequests,
+  petResponses,
+} from "../pets/contracts.js";
 import {
   careActionHistoryQueryFields,
   careQueryFields,
@@ -45,7 +50,7 @@ const descriptions: Record<number, string> = {
   400: "Invalid request",
   401: "Authentication or verification failed",
   404: "Not found",
-  409: "Conflicting creation",
+  409: "Conflicting change or archived resource",
   413: "Request body too large",
   415: "Unsupported body encoding",
   429: "Too many requests",
@@ -134,7 +139,7 @@ const photoRoutes = (pathIds: string[]) => ({
       pathIds,
       summary: "Replace pet photo (5 MiB, 24 MP maximum)",
       output: z.strictObject({ avatarVersion: z.uuid() }),
-      errors: [400, 401, 404, 413, 415, 503],
+      errors: [400, 401, 404, 409, 413, 415, 503],
     }),
     requestBody: {
       required: true,
@@ -150,6 +155,7 @@ const photoRoutes = (pathIds: string[]) => ({
     ...petRoute,
     pathIds,
     summary: "Remove pet photo",
+    errors: [...petRoute.errors, 409],
     status: 204,
   }),
 });
@@ -203,6 +209,7 @@ export const openapi = {
         ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Stop treatment",
+        errors: [...petRoute.errors, 409],
         output: health.treatment,
       }),
     },
@@ -236,6 +243,7 @@ export const openapi = {
         ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Remove vaccination and future reminder",
+        errors: [...petRoute.errors, 409],
         status: 204,
       }),
     },
@@ -260,6 +268,7 @@ export const openapi = {
         ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Edit a weight",
+        errors: [...petRoute.errors, 409],
         body: weights.patchWeight,
         output: weights.weight,
       }),
@@ -267,6 +276,7 @@ export const openapi = {
         ...petRoute,
         pathIds: ["petId", "id"],
         summary: "Delete a weight",
+        errors: [...petRoute.errors, 409],
         status: 204,
       }),
     },
@@ -387,10 +397,11 @@ export const openapi = {
     },
     "/pets": {
       get: operation({
-        summary: "List your pets",
+        summary: "List active (default) or archived pets you own",
         protected: true,
+        query: petList.shape,
         output: petResponses.pets,
-        errors: [401],
+        errors: [400, 401],
       }),
       post: operation({
         summary: "Create a pet under your account with a client-generated id",
@@ -520,15 +531,15 @@ export const openapi = {
         errors: [400, 401, 404],
       }),
       patch: operation({
-        summary: "Update your own pet",
+        summary: "Update your own active pet",
         protected: true,
         id: true,
         body: petRequests.patchPet,
         output: petResponses.pet,
-        errors: [401, 404],
+        errors: [401, 404, 409],
       }),
       delete: operation({
-        summary: "Delete your own pet",
+        summary: "Archive your own pet (idempotent; keeps history and photos)",
         protected: true,
         id: true,
         status: 204,

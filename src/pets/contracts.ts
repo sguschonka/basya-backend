@@ -18,6 +18,9 @@ const breed = z
   .regex(/^[^\p{Cc}\p{Cf}]+$/u)
   .nullable();
 const sex = z.enum(["male", "female"]).nullable();
+export const petList = z.strictObject({
+  status: z.enum(["active", "archived"]).optional(),
+});
 export const petRequests = {
   createPet: z.strictObject({
     id: petId,
@@ -53,9 +56,10 @@ const pet = z.strictObject({
   createdAt: z.iso.datetime(),
   updatedAt: z.iso.datetime(),
 });
+const archivedAt = z.iso.datetime().optional();
 export const petResponses = {
   overview: z.strictObject({
-    pet: pet.extend({ breed, sex }),
+    pet: pet.extend({ breed, sex, archivedAt }),
     avatarVersion: z.uuid().nullable(),
     latestWeight: z
       .strictObject({
@@ -66,7 +70,7 @@ export const petResponses = {
       .nullable(),
   }),
   pet,
-  pets: z.array(pet),
+  pets: z.array(pet.extend({ archivedAt })),
 };
 export type CreatePet = z.infer<typeof petRequests.createPet>;
 export type PatchPet = z.infer<typeof petRequests.patchPet>;

@@ -210,6 +210,7 @@ async function check() {
                   AND NOT pg_has_role(current_user,'pg_read_all_stats','MEMBER')
                   AND NOT has_schema_privilege(current_user,'public','CREATE')
                   AND NOT has_table_privilege(current_user,'schema_migrations','SELECT')
+                  AND NOT has_table_privilege(current_user,'pets','DELETE')
           FROM pg_roles WHERE rolname=current_user`,
       ],
       { env: { PGPASSWORD: runtimePassword } },

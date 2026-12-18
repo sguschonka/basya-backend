@@ -11,10 +11,11 @@ export interface PetRow {
   sex: CreatePet["sex"];
   created_at: Date;
   updated_at: Date;
+  archived_at: Date | null;
 }
 
 const projection =
-  "id, name, species, breed, sex, to_char(birth_date,'YYYY-MM-DD') AS birth_date, created_at, updated_at";
+  "id, name, species, breed, sex, to_char(birth_date,'YYYY-MM-DD') AS birth_date, created_at, updated_at, archived_at";
 
 export async function findPet(tx: PoolClient, ownerId: string, id: string) {
   const found = await tx.query<PetRow>(
@@ -24,11 +25,17 @@ export async function findPet(tx: PoolClient, ownerId: string, id: string) {
   return found.rows[0];
 }
 
-export async function listPets(tx: PoolClient, ownerId: string) {
+export async function listPets(
+  tx: PoolClient,
+  ownerId: string,
+  archived: boolean,
+) {
   const rows = await tx.query<PetRow>(
     "SELECT " +
       projection +
-      " FROM pets WHERE owner_id=$1 ORDER BY created_at,id",
+      " FROM pets WHERE owner_id=$1 AND " +
+      (archived ? "archived_at IS NOT NULL" : "archived_at IS NULL") +
+      " ORDER BY created_at,id",
     [ownerId],
   );
   return rows.rows;
@@ -83,12 +90,16 @@ export async function updatePet(
   return result.rows[0];
 }
 
-export async function deletePet(tx: PoolClient, ownerId: string, id: string) {
-  const result = await tx.query(
-    "DELETE FROM pets WHERE owner_id=$1 AND id=$2",
-    [ownerId, id],
+export async function markArchived(
+  tx: PoolClient,
+  ownerId: string,
+  id: string,
+  at: Date,
+) {
+  await tx.query(
+    "UPDATE pets SET archived_at=$3,updated_at=$3 WHERE owner_id=$1 AND id=$2 AND archived_at IS NULL",
+    [ownerId, id, at],
   );
-  return Boolean(result.rowCount);
 }
 
 export async function overview(tx: PoolClient, owner: string, id: string) {

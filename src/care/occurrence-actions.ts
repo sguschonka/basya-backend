@@ -14,8 +14,9 @@ function allowedKind(row: OccurrenceRow) {
   return row.kind !== "medication" && row.kind !== "vaccination";
 }
 
-export function actionView(row: OccurrenceRow, now: Date) {
-  const canEdit = allowedKind(row) && row.reminder_state !== "sending";
+export function actionView(row: OccurrenceRow, now: Date, readOnly = false) {
+  const canEdit =
+    !readOnly && allowedKind(row) && row.reminder_state !== "sending";
   return {
     revision: row.action_revision,
     canReschedule:

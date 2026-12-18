@@ -14,17 +14,17 @@ export function sparkline<T>(points: T[]): T[] {
 
 export async function healthSummary(ctx: Context, timeZone: string) {
   await localDay(ctx, timeZone);
-  const nextVaccination = await nearest(ctx);
-  const activeTreatments = (await courses(ctx, undefined, true)).map(
-    ({ id, name, currentDay, totalDays, nextIntakeAt, overdueCount }) => ({
-      id,
-      name,
-      currentDay,
-      totalDays,
-      nextIntakeAt,
-      overdueCount,
-    }),
-  );
+  const nextVaccination = ctx.archived ? null : await nearest(ctx);
+  const activeTreatments = (
+    ctx.archived ? [] : await courses(ctx, undefined, true)
+  ).map(({ id, name, currentDay, totalDays, nextIntakeAt, overdueCount }) => ({
+    id,
+    name,
+    currentDay,
+    totalDays,
+    nextIntakeAt,
+    overdueCount,
+  }));
   const row = await weightSummary(
     ctx.tx,
     ctx.key,

@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import sharp from "sharp";
 import { cleanupAvatars } from "../src/attachments/avatars.js";
 import { healthFixture } from "./health-fixture.js";
+import { password } from "./fixtures.js";
 void test("private avatar lifecycle, failed upload, recovery and cascade cleanup", async (t) => {
   const { call, admin, db, pet, avatar, register, objects, store, state } =
     await healthFixture(t);
@@ -105,7 +106,11 @@ void test("private avatar lifecycle, failed upload, recovery and cascade cleanup
   assert.equal((await call("DELETE", avatar, a)).status, 204);
   assert.equal((await call("GET", avatar, a)).status, 404);
   assert.equal((await put()).status, 200);
-  assert.equal((await call("DELETE", pet, a)).status, 204);
+  assert.equal(
+    (await call("DELETE", "/account", a, { method: "password", password }))
+      .status,
+    204,
+  );
   await due();
   assert.equal((await cleanupAvatars(db, store)).deleted, 2);
   assert.equal(objects.size, 0);

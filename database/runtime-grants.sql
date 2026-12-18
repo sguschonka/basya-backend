@@ -5,7 +5,10 @@ GRANT USAGE ON SCHEMA public TO :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON accounts TO :"runtime_role";
 -- A tuple lock requires UPDATE on at least one column. No credential/identity changes.
 GRANT UPDATE (created_at) ON accounts TO :"runtime_role";
-GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_limits, pets TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE, DELETE ON auth_rate_limits TO :"runtime_role";
+GRANT SELECT, INSERT, UPDATE ON pets TO :"runtime_role";
+-- Archive is an UPDATE; permanent removal is the account foreign-key cascade.
+REVOKE DELETE ON pets FROM :"runtime_role";
 GRANT SELECT, INSERT, DELETE ON auth_sessions TO :"runtime_role";
 GRANT UPDATE (delete_nonce_hash, delete_nonce_expires_at) ON auth_sessions TO :"runtime_role";
 

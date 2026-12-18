@@ -1,5 +1,6 @@
 import type { PoolClient } from "pg";
 
+import { lockOwnedPet } from "../pets/infrastructure/pet-scope.js";
 import { Database } from "../database/database.js";
 import { CareClock, careClock } from "./clock.js";
 import {
@@ -116,6 +117,12 @@ export class CareReminderRunner {
           // deletion under the same owner-first lock used by care writes.
           if (!(await lockReminderOwner(tx, candidate.owner_id))) continue;
         }
+        const pet = await lockOwnedPet(
+          tx,
+          candidate.owner_id,
+          candidate.pet_id,
+        );
+        if (!pet || pet.archived_at) continue;
         const planned = await lockPendingReminder(tx, candidate, attemptLimit);
         if (!planned) continue;
 

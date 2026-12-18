@@ -65,19 +65,6 @@ const activeCondition = `cancelled_at IS NULL AND (
   )
 )`;
 
-export async function lockPet(
-  tx: PoolClient,
-  ownerId: string,
-  petId: string,
-  exclusive = false,
-) {
-  const found = await tx.query(
-    "SELECT id FROM pets WHERE owner_id=$1 AND id=$2 " +
-      (exclusive ? "FOR UPDATE" : "FOR KEY SHARE"),
-    [ownerId, petId],
-  );
-  return Boolean(found.rowCount);
-}
 export async function lockSchedule(
   tx: PoolClient,
   ownerId: string,
@@ -234,6 +221,31 @@ export async function suppressScheduleReminders(
   );
 }
 
+// Caller holds the owning pet FOR UPDATE; maintenance uses schedule -> occurrence.
+export async function pauseArchivedPetCare(
+  tx: PoolClient,
+  ownerId: string,
+  petId: string,
+  at: Date,
+) {
+  await tx.query(
+    "UPDATE care_schedules SET cancelled_at=$3,version=version+1 " +
+      "WHERE owner_id=$1 AND pet_id=$2 AND cancelled_at IS NULL",
+    [ownerId, petId, at],
+  );
+  // Do not clear an in-flight lease: a known completion still records its honest
+  // outcome. A rejected attempt cannot schedule a retry for this archived pet.
+  await tx.query(
+    `UPDATE care_occurrences SET
+        status=CASE WHEN status='pending' AND scheduled_at>$3 THEN 'cancelled' ELSE status END,
+        reminder_retry_blocked=CASE WHEN reminder_state IN ('pending','sending') THEN true ELSE reminder_retry_blocked END,
+        ${stopPendingReminder}
+      WHERE owner_id=$1 AND pet_id=$2
+        AND ((status='pending' AND scheduled_at>$3) OR reminder_state IN ('pending','sending'))`,
+    [ownerId, petId, at],
+  );
+}
+
 export async function canReadCalendarThrough(
   tx: PoolClient,
   to: string,
@@ -334,6 +346,7 @@ export async function readTodayRows(
   timeZone: string,
   horizon: number,
   previewLimit: number,
+  archived: boolean,
 ) {
   const result = await tx.query<TodayRow>(
     `WITH day AS (
@@ -354,7 +367,7 @@ export async function readTodayRows(
            ELSE 'upcoming'
          END AS bucket
        FROM care_occurrences CROSS JOIN bounds b
-       WHERE owner_id=$1 AND pet_id=$2 AND status<>'cancelled'
+       WHERE owner_id=$1 AND pet_id=$2 AND status<>'cancelled' AND NOT $7::boolean
          AND scheduled_at>=b.first_utc AND scheduled_at<b.end_utc
          AND ((scheduled_at>=b.today_utc AND scheduled_at<b.tomorrow_utc) OR status='pending')
      ), stats AS (
@@ -372,7 +385,7 @@ export async function readTodayRows(
        stats.*,ranked.*
      FROM bounds b CROSS JOIN stats LEFT JOIN ranked ON ranked.rank<=$6
      ORDER BY ranked.bucket,ranked.scheduled_at,ranked.id`,
-    [ownerId, petId, now, timeZone, horizon, previewLimit + 1],
+    [ownerId, petId, now, timeZone, horizon, previewLimit + 1, archived],
   );
   return result.rows;
 }

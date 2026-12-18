@@ -55,6 +55,13 @@ Base: `/api/v1`. `GET /openapi.json` serves OpenAPI 3.1.
   (`cat`, `dog`, or `other`) and optional date-only `birthDate` (or null).
   Same ID and unchanged profile can be retried without a duplicate; an
   incompatible create gives 409. PATCH can clear birthDate with null.
+  `GET /pets` lists active pets; `GET /pets?status=archived` lists the
+  owner's archived pets and includes `archivedAt`. `DELETE /pets/:id`
+  archives the pet and returns 204, including on repeat. Archive keeps
+  history and private photos readable by the owner. The extended overview
+  includes `pet.archivedAt` only for archived pets. Archived profiles and
+  their related records are read-only (`409 PET_ARCHIVED`); a different
+  owner still sees 404. There is no restore endpoint.
 - `DELETE /account` permanently removes the account, its pets and all
   sessions in one transaction. Send `{method:"password",password}` for a
   password account. For Google, first call `POST /auth/delete-challenge` with the
@@ -311,6 +318,22 @@ GET /api/v1/pets/:id/overview. It returns pet (including nullable breed
 and sex), avatarVersion (UUID or null) and latestWeight (id, weightGrams,
 measuredAt or null for the entire object). Refresh after changes to the pet,
 avatar or weights. Use avatarVersion in client cache keys, never as a public URL.
+
+### Pet archive rollout (010)
+
+Stop all API and care workers before this upgrade. Back up PostgreSQL and the
+private avatar prefix together, apply migrations including 010, and reapply
+`database/runtime-grants.sql` with the new release. Verify the runtime role
+has no direct DELETE privilege on `pets` before starting only the new API and
+workers. Do not reuse old grant scripts or the old hard-delete API. If there is
+a problem after archive is in use, recover forward with the archive column,
+rows and avatar objects intact. Explicit `DELETE /account` still permanently
+deletes through the account cascade.
+
+Archive retains past records and terminal outcomes, cancels only future pending
+care, and stops unsent reminders. Already-started delivery may still complete;
+its outcome is preserved and no retry is scheduled. Archive does not delete
+images or record a treatment, vaccination or task outcome.
 
 ### Vaccination records (008)
 

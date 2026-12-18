@@ -23,6 +23,7 @@ export async function extendSchedule(
       SELECT s.*, ($4::timestamptz AT TIME ZONE s.time_zone)::date AS today,
              CASE WHEN frequency='once' THEN starts_on ELSE ends_on END AS effective_end
       FROM care_schedules s WHERE owner_id=$1 AND pet_id=$2 AND id=$3 AND cancelled_at IS NULL
+        AND EXISTS (SELECT 1 FROM pets p WHERE (p.owner_id,p.id)=(s.owner_id,s.pet_id) AND p.archived_at IS NULL)
     ), plan AS (
       SELECT w.*, greatest(starts_on,today,coalesce(covered_until+1,starts_on)) AS first_day,
              least(today+$5::integer,coalesce(effective_end,today+$5::integer)) AS last_day
@@ -71,8 +72,9 @@ export async function extendCareSchedules(
   return db.transaction(async (tx) => {
     const now = await clock(tx);
     const found = await tx.query<ScheduleKey>(
-      `SELECT owner_id,pet_id,id FROM care_schedules
+      `SELECT owner_id,pet_id,id FROM care_schedules s
       WHERE cancelled_at IS NULL
+        AND EXISTS (SELECT 1 FROM pets p WHERE (p.owner_id,p.id)=(s.owner_id,s.pet_id) AND p.archived_at IS NULL)
         AND coalesce(covered_until,'-infinity'::date) < least(
           ($1::timestamptz AT TIME ZONE time_zone)::date+$2::integer,
           coalesce(CASE WHEN frequency='once' THEN starts_on ELSE ends_on END,'infinity'::date)

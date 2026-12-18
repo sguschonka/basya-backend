@@ -4,7 +4,7 @@ import { z } from "zod";
 import type { AuthService } from "../auth/auth.js";
 import type { CareClock } from "../care/clock.js";
 import { ApiError, invalidInput } from "../http/error.js";
-import { findPet } from "../pets/infrastructure/pets-repository.js";
+import { requireOwnedPet } from "../pets/application/pet-scope.js";
 import type { PeriodQuery, WeightInput, WeightPatch } from "./contracts.js";
 import * as repo from "./repository.js";
 function dto(r: repo.Row) {
@@ -41,16 +41,16 @@ export class WeightsService {
   private scoped<T>(
     token: string,
     pet: string,
+    write: boolean,
     work: (tx: PoolClient, key: repo.Scope) => Promise<T>,
   ) {
     return this.auth.asOwner(token, async (tx, owner) => {
-      const found = await findPet(tx, owner.id, pet);
-      if (!found) throw new ApiError(404, "PET_NOT_FOUND");
-      return work(tx, [owner.id, found.id]);
+      const scope = await requireOwnedPet(tx, owner.id, pet, write);
+      return work(tx, [owner.id, scope.id]);
     });
   }
   create(token: string, pet: string, input: WeightInput) {
-    return this.scoped(token, pet, async (tx, key) => {
+    return this.scoped(token, pet, true, async (tx, key) => {
       if (Date.parse(input.measuredAt) > (await this.clock(tx)).valueOf())
         throw invalidInput();
       const row = await repo.insert(tx, key, input);
@@ -59,7 +59,7 @@ export class WeightsService {
     });
   }
   update(token: string, pet: string, id: string, input: WeightPatch) {
-    return this.scoped(token, pet, async (tx, key) => {
+    return this.scoped(token, pet, true, async (tx, key) => {
       if (
         input.measuredAt &&
         Date.parse(input.measuredAt) > (await this.clock(tx)).valueOf()
@@ -71,13 +71,13 @@ export class WeightsService {
     });
   }
   remove(token: string, pet: string, id: string) {
-    return this.scoped(token, pet, async (tx, key) => {
+    return this.scoped(token, pet, true, async (tx, key) => {
       if (!(await repo.remove(tx, key, id)))
         throw new ApiError(404, "WEIGHT_NOT_FOUND");
     });
   }
   history(token: string, pet: string, after?: string) {
-    return this.scoped(token, pet, async (tx, key) => {
+    return this.scoped(token, pet, false, async (tx, key) => {
       const rows = await repo.history(
         tx,
         key,
@@ -97,7 +97,7 @@ export class WeightsService {
     });
   }
   summary(token: string, pet: string, query: PeriodQuery) {
-    return this.scoped(token, pet, async (tx, key) => {
+    return this.scoped(token, pet, false, async (tx, key) => {
       if (!(await zoneExists(tx, query.timeZone))) throw invalidInput();
       const row = await repo.summary(tx, key, query, await this.clock(tx));
       const points = row.points;
