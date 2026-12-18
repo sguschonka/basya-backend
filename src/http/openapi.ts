@@ -1,4 +1,9 @@
 import * as health from "../health/contracts.js";
+import {
+  healthHistory,
+  historyParameters,
+} from "../health/history/contracts.js";
+import * as notes from "../health/medical-notes/contracts.js";
 import { avatarQuery } from "../attachments/controller.js";
 import { z } from "zod";
 import { authRequests, authResponses } from "../auth/contracts.js";
@@ -122,12 +127,15 @@ function operation(spec: Operation) {
 }
 const publicAuth = [401, 429, 503] as const;
 
-const photoRoutes = (pathIds: string[]) => ({
+const photoRoutes = (
+  pathIds: string[],
+  linkSummary = "Redirect to a private 60-second avatar link",
+) => ({
   get: {
     ...operation({
       ...petRoute,
       pathIds,
-      summary: "Redirect to a private 60-second avatar link",
+      summary: linkSummary,
       query: avatarQuery.shape,
       status: 302,
       errors: [400, 401, 404, 503],
@@ -173,6 +181,52 @@ export const openapi = {
     },
   },
   paths: {
+    "/pets/{petId}/health/history": {
+      get: operation({
+        ...petRoute,
+        summary:
+          "Read up to 50 chronological health summaries within 62 inclusive local days",
+        query: historyParameters,
+        output: healthHistory,
+      }),
+    },
+    "/pets/{petId}/medical-notes": {
+      post: operation({
+        ...petRoute,
+        summary: "Record a dated owner note without scheduling a reminder",
+        body: notes.createMedicalNote,
+        output: notes.medicalNote,
+        status: 201,
+        errors: [...petRoute.errors, 409],
+      }),
+    },
+    "/pets/{petId}/medical-notes/{id}": {
+      get: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Read your own medical note",
+        output: notes.medicalNote,
+      }),
+      patch: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Edit your own medical note at the expected version",
+        body: notes.patchMedicalNote,
+        output: notes.medicalNote,
+        errors: [...petRoute.errors, 409],
+      }),
+      delete: operation({
+        ...petRoute,
+        pathIds: ["petId", "id"],
+        summary: "Delete a medical note and retire its attached photo",
+        status: 204,
+        errors: [...petRoute.errors, 409],
+      }),
+    },
+    "/pets/{petId}/medical-notes/{id}/photo": photoRoutes(
+      ["petId", "id"],
+      "Redirect to a private 60-second medical-note photo",
+    ),
     "/pets/{petId}/health/summary": {
       get: operation({
         ...petRoute,

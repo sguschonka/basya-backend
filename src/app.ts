@@ -1,4 +1,5 @@
 import "reflect-metadata";
+import { MedicalNotesController } from "./health/medical-notes/controller.js";
 import { HealthScope } from "./health/scope.js";
 import { HealthController } from "./health/controller.js";
 import { AvatarController } from "./attachments/controller.js";
@@ -47,7 +48,8 @@ export async function createApp(options: AppOptions) {
       "SELECT avatar_version,breed,sex,archived_at FROM pets LIMIT 0",
     );
     await database.pool.query(
-      "SELECT v.id FROM vaccinations v,treatments t,treatment_medications m LIMIT 0",
+      "SELECT v.id,n.occurred_on,n.avatar_version,n.photo_revision,x.id " +
+        "FROM vaccinations v,treatments t,treatment_medications m,medical_notes n,medical_note_tombstones x LIMIT 0",
     );
     const auth = new AuthService(database, options);
     @Module({
@@ -57,6 +59,7 @@ export async function createApp(options: AppOptions) {
         PetsController,
         AvatarController,
         HealthController,
+        MedicalNotesController,
         WeightsController,
         CareController,
         CareTemplatesController,
@@ -132,7 +135,7 @@ export async function createApp(options: AppOptions) {
       inflate: false,
       type: (req) =>
         req.method === "PUT" &&
-        /^\/api\/v1\/pets\/[^/]+\/(?:avatar|vaccinations\/[^/]+\/photo)\/?$/u.test(
+        /^\/api\/v1\/pets\/[^/]+\/(?:avatar|(?:vaccinations|medical-notes)\/[^/]+\/photo)\/?$/u.test(
           (req.url ?? "").split("?")[0] ?? "",
         ) &&
         /^image\/(jpeg|png|webp)(;|$)/iu.test(

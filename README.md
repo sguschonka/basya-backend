@@ -335,6 +335,35 @@ care, and stops unsent reminders. Already-started delivery may still complete;
 its outcome is preserved and no retry is scheduled. Archive does not delete
 images or record a treatment, vaccination or task outcome.
 
+### Dated medical notes and health history (011)
+
+Apply migration 011 and refresh runtime grants before starting the API. Notes
+are dated and written by the owner, not a diagnosis or a scheduled action.
+`POST /api/v1/pets/:petId/medical-notes` accepts a client UUID `id`, a title
+(1–100 characters), `occurredOn` (date only) and optional nullable plain text
+`note` (1–2,000 characters). Identical create can be retried without another
+row. GET/PATCH/DELETE on `/:id` refer to that note; PATCH requires
+`expectedVersion`. Null clears the note text. Deleting a note removes its
+contents and retains only an ID marker until pet/account removal so delayed
+requests cannot recreate it (`409 MEDICAL_NOTE_RETIRED` on POST).
+One photo can be uploaded,
+viewed or removed on `/:id/photo` using the same private image contract and
+cleanup rules as the avatar. Responses never include permanent storage URLs.
+Keep signed redirects, private content and auth headers out of all logs.
+Explicit note deletion and account deletion retire attached images for cleanup.
+A committed photo clear or replacement is not undone by an earlier upload;
+the superseded upload returns 409 and its staged image is eligible for cleanup.
+
+`GET /api/v1/pets/:petId/health/history?from=YYYY-MM-DD&to=YYYY-MM-DD&timeZone=…`
+reads at most 62 inclusive local days. It returns at most 50 summaries plus an
+opaque `nextCursor` for the same account, pet, range and time zone. Newest
+dates first; ties order notes, documented vaccinations, started treatments,
+then weight and, within a kind, by ID descending. Vaccination plans without an
+actual given date and future treatment starts are not historical events. Only
+weight instants are converted to the requested time zone. The list omits full
+note text, dosage and signed URLs. Pet archive keeps the notes, history and
+photo reads for the owner but refuses edits, deletions and uploads.
+
 ### Vaccination records (008)
 
 Under /api/v1/pets/:petId/vaccinations use GET for history and POST with

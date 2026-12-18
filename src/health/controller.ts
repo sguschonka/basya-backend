@@ -22,6 +22,8 @@ import { petId } from "../pets/contracts.js";
 import { Avatars } from "../attachments/avatars.js";
 import { avatarQuery } from "../attachments/controller.js";
 import { HealthScope } from "./scope.js";
+import { historyQuery } from "./history/contracts.js";
+import { readHealthHistory } from "./history/read.js";
 import * as schema from "./contracts.js";
 import { vaccines, saveVaccine, deleteVaccine } from "./vaccinations.js";
 
@@ -92,7 +94,7 @@ export class HealthController {
       parse(petId, pet),
       req.body,
       req.headers["content-type"]?.split(";")[0]?.toLowerCase() ?? "",
-      parse(petId, id),
+      { kind: "vaccination", id: parse(petId, id) },
     );
   }
   @Get("vaccinations/:id/photo")
@@ -107,7 +109,7 @@ export class HealthController {
       requireSessionToken(req),
       parse(petId, pet),
       parse(avatarQuery, query).size ?? "full",
-      parse(petId, id),
+      { kind: "vaccination", id: parse(petId, id) },
     );
     return { url, statusCode: 302 };
   }
@@ -118,11 +120,10 @@ export class HealthController {
     @Param("petId") pet: string,
     @Param("id") id: string,
   ) {
-    return this.images.clear(
-      requireSessionToken(req),
-      parse(petId, pet),
-      parse(petId, id),
-    );
+    return this.images.clear(requireSessionToken(req), parse(petId, pet), {
+      kind: "vaccination",
+      id: parse(petId, id),
+    });
   }
 
   @Get("treatments")
@@ -173,6 +174,21 @@ export class HealthController {
       parse(petId, pet),
       true,
       (ctx) => stopCourse(ctx, parse(petId, id)),
+    );
+  }
+
+  @Get("health/history")
+  history(
+    @Req() req: Request,
+    @Param("petId") pet: unknown,
+    @Query() query: unknown,
+  ) {
+    const input = parse(historyQuery, query);
+    return this.scope.run(
+      requireSessionToken(req),
+      parse(petId, pet),
+      false,
+      (ctx) => readHealthHistory(ctx, input),
     );
   }
 
